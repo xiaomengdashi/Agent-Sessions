@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::session_manager::model::{SessionBlock, ToolStatus};
+use crate::session_manager::model::{MessageMeta, SessionBlock, ToolStatus};
 use crate::session_manager::{SessionMessage, SessionMeta};
 
 use super::blocks::{assign_turn_ids, openai_tool_calls, tool_result_block};
@@ -168,6 +168,75 @@ pub fn delete_session(root: &Path, path: &Path, session_id: &str) -> Result<bool
         )
     })?;
     Ok(true)
+}
+
+/// 用量不在 chat_history 里：读同目录 `updates.jsonl` 的 `turn_completed` 事件（每轮一条），
+/// 老版本没有这些事件时退回 `usage.json` 的 `turns`。按模型拆开，每条返回一个只带 meta 的 assistant 消息。
+///
+/// `inputTokens` 含缓存命中（同 OpenAI 口径）；`costUsdTicks` 的单位是 10⁻¹⁰ 美元。
+pub fn load_usage(path: &Path) -> Result<Vec<SessionMessage>, String> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| format!("Invalid Grok Build session path: {}", path.display()))?;
+    let mut messages = Vec::new();
+    let updates = dir.join("updates.jsonl");
+    if updates.is_file() {
+        for_each_jsonl_value(&updates, |_, value| {
+            let update = &value["params"]["update"];
+            if update["sessionUpdate"].as_str() != Some("turn_completed") {
+                return Ok(());
+            }
+            let ts = value
+                .pointer("/params/_meta/agentTimestampMs")
+                .or_else(|| value.get("timestamp"))
+                .and_then(parse_timestamp_to_ms);
+            push_turn_usage(&mut messages, &update["usage"], ts);
+            Ok(())
+        })?;
+    }
+    if messages.is_empty() {
+        if let Ok(text) = std::fs::read_to_string(dir.join("usage.json")) {
+            let usage: Value = serde_json::from_str(&text).unwrap_or_default();
+            for turn in usage["turns"].as_array().into_iter().flatten() {
+                let ts = turn.get("endedAt").and_then(parse_timestamp_to_ms);
+                push_turn_usage(&mut messages, turn, ts);
+            }
+        }
+    }
+    Ok(messages)
+}
+
+fn push_turn_usage(messages: &mut Vec<SessionMessage>, usage: &Value, ts: Option<i64>) {
+    let per_model: Vec<(Option<&str>, &Value)> = match usage["modelUsage"].as_object() {
+        Some(models) if !models.is_empty() => models
+            .iter()
+            .map(|(model, u)| (Some(model.as_str()), u))
+            .collect(),
+        _ if usage.is_object() => vec![(usage["primaryModelId"].as_str(), usage)],
+        _ => Vec::new(),
+    };
+    for (model, u) in per_model {
+        let count = |key: &str| u[key].as_u64().filter(|n| *n > 0);
+        let meta = MessageMeta {
+            model: model.map(str::to_string),
+            input_tokens: count("inputTokens"),
+            output_tokens: count("outputTokens"),
+            cache_read_tokens: count("cachedReadTokens"),
+            cache_write_tokens: count("cacheCreationTokens"),
+            reasoning_tokens: count("reasoningTokens"),
+            cost_usd: u["costUsdTicks"]
+                .as_f64()
+                .filter(|ticks| *ticks > 0.0)
+                .map(|ticks| ticks / 1e10),
+            ..MessageMeta::default()
+        };
+        messages.push(SessionMessage {
+            role: "assistant".into(),
+            ts,
+            meta: Some(meta),
+            ..SessionMessage::default()
+        });
+    }
 }
 
 #[cfg(test)]
@@ -379,5 +448,57 @@ mod tests {
         assert_eq!(result(4), (String::new(), ToolStatus::Unknown));
         assert_eq!(messages[4].role, "tool");
         assert_eq!(messages[5].turn_id.as_deref(), Some("t1"));
+    }
+
+    #[test]
+    fn load_usage_reads_turn_completed_per_model() {
+        let dir = tempdir().unwrap();
+        let summary = dir.path().join("summary.json");
+        std::fs::write(&summary, "{}").unwrap();
+        std::fs::write(
+            dir.path().join("updates.jsonl"),
+            r#"{"timestamp":1794657800,"params":{"update":{"sessionUpdate":"agent_message_chunk"}}}
+{"timestamp":1794657838,"params":{"update":{"sessionUpdate":"turn_completed","usage":{"inputTokens":30,"modelUsage":{"grok-a":{"inputTokens":20,"outputTokens":5,"cachedReadTokens":10,"costUsdTicks":2500000000},"grok-b":{"inputTokens":10,"outputTokens":1}}}},"_meta":{"agentTimestampMs":1794657838032}}}
+{"timestamp":1794657900,"params":{"update":{"sessionUpdate":"turn_completed"}}}
+"#,
+        )
+        .unwrap();
+        // updates.jsonl 有用量时不读 usage.json
+        std::fs::write(
+            dir.path().join("usage.json"),
+            r#"{"turns":[{"inputTokens":999,"primaryModelId":"grok-a"}]}"#,
+        )
+        .unwrap();
+
+        let messages = load_usage(&summary).unwrap();
+        assert_eq!(messages.len(), 2);
+        let a = messages[0].meta.as_ref().unwrap();
+        assert_eq!(a.model.as_deref(), Some("grok-a"));
+        assert_eq!(
+            (a.input_tokens, a.output_tokens, a.cache_read_tokens),
+            (Some(20), Some(5), Some(10))
+        );
+        assert_eq!(a.cost_usd, Some(0.25));
+        assert_eq!(messages[0].ts, Some(1794657838032));
+        assert_eq!(messages[1].meta.as_ref().unwrap().cost_usd, None);
+    }
+
+    #[test]
+    fn load_usage_falls_back_to_usage_json() {
+        let dir = tempdir().unwrap();
+        let summary = dir.path().join("summary.json");
+        std::fs::write(&summary, "{}").unwrap();
+        std::fs::write(
+            dir.path().join("usage.json"),
+            r#"{"turns":[{"endedAt":"2026-11-01T00:00:00Z","inputTokens":7,"outputTokens":3,"primaryModelId":"grok-a","modelUsage":{}}]}"#,
+        )
+        .unwrap();
+
+        let messages = load_usage(&summary).unwrap();
+        assert_eq!(messages.len(), 1);
+        let meta = messages[0].meta.as_ref().unwrap();
+        assert_eq!(meta.model.as_deref(), Some("grok-a"));
+        assert_eq!((meta.input_tokens, meta.output_tokens), (Some(7), Some(3)));
+        assert!(messages[0].ts.is_some());
     }
 }

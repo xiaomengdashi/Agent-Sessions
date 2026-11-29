@@ -1,7 +1,7 @@
 //! MCode TUI and desktop share the local runtime database.
 use super::blocks::assign_turn_ids;
 use super::utils::ScanStatus;
-use crate::session_manager::model::SessionBlock;
+use crate::session_manager::model::{MessageMeta, SessionBlock};
 use crate::session_manager::{SessionMessage, SessionMeta};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
@@ -136,6 +136,54 @@ fn read_messages(conn: &Connection, id: &str) -> rusqlite::Result<Vec<SessionMes
     Ok(messages)
 }
 
+/// 每次模型调用一行 `local_runtime_token_usage`；子任务会话不在列表里，用量算进根会话。
+/// `cost_usd` 在套餐计费下恒为 0，此时交给价格表估算。
+pub fn load_usage(source: &str) -> Result<Vec<SessionMessage>, String> {
+    let id = source
+        .strip_prefix("mcode:")
+        .ok_or("Invalid MCode session source")?;
+    let conn = open_database().map_err(|e| e.to_string())?;
+    read_usage(&conn, id).map_err(|e| e.to_string())
+}
+
+fn read_usage(conn: &Connection, id: &str) -> rusqlite::Result<Vec<SessionMessage>> {
+    let mut query = conn.prepare(
+        "WITH RECURSIVE tree(session_id) AS (
+            SELECT ?1
+            UNION SELECT s.session_id FROM local_runtime_sessions s
+            JOIN tree ON s.parent_session_id = tree.session_id
+         )
+         SELECT model, ts, input_tokens, output_tokens, reasoning_tokens,
+                cache_read_tokens, cache_write_tokens, cost_usd
+         FROM local_runtime_token_usage WHERE session_id IN tree ORDER BY ts, id",
+    )?;
+    let rows = query.query_map([id], |row| {
+        let count = |i: usize| -> rusqlite::Result<Option<u64>> {
+            Ok(row
+                .get::<_, Option<i64>>(i)?
+                .filter(|n| *n > 0)
+                .map(|n| n as u64))
+        };
+        let meta = MessageMeta {
+            model: row.get::<_, Option<String>>(0)?.filter(|m| !m.is_empty()),
+            input_tokens: count(2)?,
+            output_tokens: count(3)?,
+            reasoning_tokens: count(4)?,
+            cache_read_tokens: count(5)?,
+            cache_write_tokens: count(6)?,
+            cost_usd: row.get::<_, Option<f64>>(7)?.filter(|c| *c > 0.0),
+            ..MessageMeta::default()
+        };
+        Ok(SessionMessage {
+            role: "assistant".into(),
+            ts: row.get(1)?,
+            meta: Some(meta),
+            ..SessionMessage::default()
+        })
+    })?;
+    rows.collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,6 +270,38 @@ mod tests {
             )
             .unwrap(),
             legacy
+        );
+    }
+
+    #[test]
+    fn mcode_usage_includes_child_tasks() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE local_runtime_sessions (session_id TEXT, parent_session_id TEXT);
+            INSERT INTO local_runtime_sessions VALUES
+            ('root',NULL),('child','root'),('grandchild','child'),('other',NULL);
+            CREATE TABLE local_runtime_token_usage (id INTEGER, session_id TEXT, model TEXT,
+                ts INTEGER, input_tokens INTEGER, output_tokens INTEGER, reasoning_tokens INTEGER,
+                cache_read_tokens INTEGER, cache_write_tokens INTEGER, cost_usd REAL);
+            INSERT INTO local_runtime_token_usage VALUES
+            (1,'root','minimax/MiniMax-M3',300,10,2,0,5,0,0.0),
+            (2,'child','',100,7,1,0,0,0,0.5),
+            (3,'grandchild',NULL,200,3,1,0,0,0,NULL),
+            (4,'other','x',100,99,9,0,0,0,0.0);",
+        )
+        .unwrap();
+        let messages = read_usage(&conn, "root").unwrap();
+        assert_eq!(
+            messages.iter().map(|m| m.ts).collect::<Vec<_>>(),
+            [Some(100), Some(200), Some(300)]
+        );
+        let child = messages[0].meta.as_ref().unwrap();
+        assert_eq!((child.model.as_deref(), child.cost_usd), (None, Some(0.5)));
+        let root = messages[2].meta.as_ref().unwrap();
+        assert_eq!(root.model.as_deref(), Some("minimax/MiniMax-M3"));
+        assert_eq!(
+            (root.input_tokens, root.cache_read_tokens, root.cost_usd),
+            (Some(10), Some(5), None)
         );
     }
 }

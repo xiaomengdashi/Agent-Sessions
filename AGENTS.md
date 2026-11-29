@@ -46,7 +46,8 @@ cd src-tauri && cargo test --lib    # 后端测试
 - 运行时不依赖 cc-switch，不读取它的任何目录、配置或环境变量。
 - CLI 命令（恢复、新开、接力带提示词）必须是官方真实写法，拿不准就查 `--help`、文档或源码。拼进 shell 的参数一律用 `shellQuote`。
 - `pricing_data.rs` 由 cc-switch 的 `seed_model_pricing` 生成，更新时整体重新生成，不要手改单条。models.dev 用系统 `curl` 拉取，不引入 HTTP 客户端。
-- Token 口径：Codex、Gemini 的 `input_tokens` 含缓存命中，统计时减掉；其他 Agent 的输入与缓存分开记。
+- Token 口径：Codex、Gemini、Grok Build 的 `input_tokens` 含缓存命中，统计时减掉；其他 Agent 的输入与缓存分开记。
+- 用量来源：多数 Agent 取消息 meta；Grok Build 读 `updates.jsonl` / `usage.json`，MiniMax Code 读 `local_runtime_token_usage`（见 `usage.rs::load_usage_messages`）。Cursor 本地不存 token，无法统计。
 - 用量解析口径或缓存结构变了，要加 `usage.rs` 的 `CACHE_VERSION`。
 - 测试隔离用户目录用环境变量 `AGENT_SESSIONS_TEST_HOME`。
 - localStorage 键以 `agent-sessions.` 开头。

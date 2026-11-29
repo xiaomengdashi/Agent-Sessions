@@ -128,7 +128,8 @@ pub fn fingerprint(location: &SourceLocation) -> io::Result<Fingerprint> {
 /// 会话源的指纹：在 [`fingerprint`] 的基础上补上「正文不在 sourcePath 里」的情况。
 ///
 /// - Grok Build 的 sourcePath 是 `summary.json`，正文在同目录的 `chat_history.jsonl`，
-///   而 `summary.json` 只在一轮结束时改写——只看它的话，一轮进行中刷新会命中旧缓存。
+///   用量在 `updates.jsonl` / `usage.json`，而 `summary.json` 只在一轮结束时改写——
+///   只看它的话，一轮进行中刷新会命中旧缓存。
 /// - OpenCode 旧版 storage 的 sourcePath 是 `storage/message/{sessionID}/`，正文在
 ///   `storage/part/{messageID}/` 下，流式输出时只改写 part 文件，消息文件不动。
 pub fn source_fingerprint(source: &ValidatedSource) -> io::Result<Fingerprint> {
@@ -138,9 +139,10 @@ pub fn source_fingerprint(source: &ValidatedSource) -> io::Result<Fingerprint> {
     };
     match source.provider_id.as_str() {
         "grokbuild" => {
-            let history = path.with_file_name(GROK_CHAT_HISTORY);
-            if let Ok(meta) = fs::metadata(&history) {
-                fp.merge(Fingerprint::of_metadata(&meta));
+            for name in [GROK_CHAT_HISTORY, "updates.jsonl", "usage.json"] {
+                if let Ok(meta) = fs::metadata(path.with_file_name(name)) {
+                    fp.merge(Fingerprint::of_metadata(&meta));
+                }
             }
         }
         "opencode" if path.is_dir() => merge_opencode_parts(path, &mut fp),

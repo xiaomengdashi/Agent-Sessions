@@ -23,6 +23,8 @@ Claude Code、Codex、Gemini CLI、OpenCode、OpenClaw、Hermes、Grok Build、P
 
 应用会自动在各 Agent 的默认数据目录里查找会话，不需要配置。
 
+用量统计依赖 Agent 在本地记录的 token。Cursor 本地不存 token 用量，所以不在用量页里；Grok Build 老版本的会话没有用量记录，也统计不到。
+
 ## 从源码构建
 
 需要 [Node.js](https://nodejs.org) 20+、[pnpm](https://pnpm.io)、[Rust](https://rustup.rs) 稳定版，以及 [Tauri 的系统依赖](https://tauri.app/start/prerequisites/)。

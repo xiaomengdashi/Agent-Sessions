@@ -5,7 +5,7 @@
 //! 会话里没记录费用的消息，按价格表（见 `pricing.rs`）估算；价格改了会调 `invalidate` 重算。
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
@@ -18,7 +18,7 @@ use super::{cache, content, SessionMeta};
 use crate::sync_utils::MutexExt;
 
 /// 价格表或统计口径变了就作废旧缓存
-const CACHE_VERSION: u32 = 3;
+const CACHE_VERSION: u32 = 4;
 const HOUR_MS: i64 = 3_600_000;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -165,8 +165,7 @@ pub fn collect(sessions: &[SessionMeta]) -> Vec<SessionUsage> {
                 else {
                     continue;
                 };
-                let Ok(messages) =
-                    super::load_messages(&source.provider_id, &source.load_path())
+                let Ok(messages) = load_usage_messages(&source.provider_id, &source.load_path())
                 else {
                     continue;
                 };
@@ -221,9 +220,18 @@ pub fn collect(sessions: &[SessionMeta]) -> Vec<SessionUsage> {
         .collect()
 }
 
-/// Codex / Gemini 记录的输入 token 包含缓存命中（OpenAI 口径），其余 Agent 不包含
+/// 用量和对话分开存的 Agent 单独读用量，其余直接从消息 meta 里取
+fn load_usage_messages(provider_id: &str, path: &str) -> Result<Vec<SessionMessage>, String> {
+    match provider_id {
+        "grokbuild" => super::providers::grokbuild::load_usage(Path::new(path)),
+        "mcode" => super::providers::mcode::load_usage(path),
+        _ => super::load_messages(provider_id, path),
+    }
+}
+
+/// Codex / Gemini / Grok Build 记录的输入 token 包含缓存命中（OpenAI 口径），其余 Agent 不包含
 fn input_includes_cache(provider_id: &str) -> bool {
-    matches!(provider_id, "codex" | "gemini")
+    matches!(provider_id, "codex" | "gemini" | "grokbuild")
 }
 
 /// Gemini 的思考 token 不计入输出，但按输出价收费
