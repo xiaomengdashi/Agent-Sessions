@@ -72,6 +72,10 @@ pub fn pty_spawn<R: tauri::Runtime>(
     cmd.cwd(dir);
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
+    // 登录 shell 会继承用户配置里的 NO_COLOR / FORCE_COLOR=0，
+    // agy 等 TUI 看到就退回单色。内置终端支持真彩色，不该被关掉。
+    cmd.env_remove("NO_COLOR");
+    cmd.env_remove("FORCE_COLOR");
 
     let child = pair
         .slave
