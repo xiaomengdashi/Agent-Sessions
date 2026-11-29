@@ -32,6 +32,9 @@ struct GrokSessionSummary {
     updated_at: Option<Value>,
     #[serde(default)]
     last_active_at: Option<Value>,
+    /// `headless` 是 Grok 自己跑的计划任务，`grok sessions list` 不列出，也删不掉
+    #[serde(default)]
+    session_kind: Option<String>,
 }
 
 pub fn session_roots() -> Vec<PathBuf> {
@@ -276,6 +279,11 @@ fn parse_summary(path: &Path) -> Option<SessionMeta> {
 fn parse_summary_with_status(path: &Path, status: &mut ScanStatus) -> Option<SessionMeta> {
     let text = status.record(std::fs::read_to_string(path))?;
     let summary: GrokSessionSummary = serde_json::from_str(&text).ok()?;
+    // headless 会话没有对话，Grok 自己的会话列表排除它们。
+    // 删不掉（Grok 的删除只作用于它列出的会话），刷新后会一直留在列表里。
+    if summary.session_kind.as_deref() == Some("headless") {
+        return None;
+    }
     let session_id = summary.info.id;
     let title = summary
         .generated_title
@@ -412,6 +420,25 @@ mod tests {
 
         assert!(error.contains("outside the session root"));
         assert!(outside_dir.exists());
+    }
+
+    #[test]
+    fn headless_sessions_are_not_listed() {
+        let dir = tempdir().unwrap();
+        let summary = dir.path().join("summary.json");
+        std::fs::write(
+            &summary,
+            r#"{"info":{"id":"01a1b6c2"},"session_kind":"headless","num_chat_messages":0}"#,
+        )
+        .unwrap();
+        assert!(parse_summary(&summary).is_none());
+
+        std::fs::write(
+            &summary,
+            r#"{"info":{"id":"01a1d9f1"},"session_summary":"hi"}"#,
+        )
+        .unwrap();
+        assert!(parse_summary(&summary).is_some());
     }
 
     #[test]
