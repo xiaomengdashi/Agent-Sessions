@@ -399,12 +399,6 @@ export default function App() {
             onClick={() => setPage("agents")}
           />
           <NavItem
-            icon={<ChartColumn className="h-4 w-4" />}
-            label={t("usage.pageTitle", { defaultValue: "用量" })}
-            active={page === "usage"}
-            onClick={() => setPage("usage")}
-          />
-          <NavItem
             icon={<SquareTerminal className="h-4 w-4" />}
             label={t("app.terminal", { defaultValue: "终端" })}
             count={tabs.length || undefined}
@@ -452,7 +446,13 @@ export default function App() {
           </div>
         </div>
 
-        <div className="border-t border-border p-2">
+        <div className="grid grid-cols-2 gap-1 border-t border-border p-2">
+          <NavItem
+            icon={<ChartColumn className="h-4 w-4" />}
+            label={t("usage.pageTitle", { defaultValue: "用量" })}
+            active={page === "usage"}
+            onClick={() => setPage("usage")}
+          />
           <NavItem
             icon={<SettingsIcon className="h-4 w-4" />}
             label={t("app.settings", { defaultValue: "设置" })}
