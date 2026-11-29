@@ -142,6 +142,8 @@ interface SessionManagerPageProps {
   initialQuery?: string;
   /** 外部要求直接打开某个会话（用量页点会话）；每次请求换一个新对象 */
   openSessionRequest?: { key: string };
+  /** 外部要求回到列表（点侧边栏）；每次请求换一个新对象 */
+  showListRequest?: object;
   /** 在内置终端里恢复会话 */
   onResume: (session: SessionMeta) => void;
   /** 打开设置里的「首选终端」 */
@@ -154,6 +156,7 @@ export function SessionManagerPage({
   appId,
   initialQuery,
   openSessionRequest,
+  showListRequest,
   onResume,
   onOpenTerminalSettings,
   onHandoff,
@@ -192,6 +195,13 @@ export function SessionManagerPage({
   useEffect(() => {
     if (initialQuery !== undefined) setQuery(initialQuery);
   }, [initialQuery]);
+
+  // 要排在 openSessionRequest 前面：用量页打开会话时两个请求同时到，打开的那个要生效
+  useEffect(() => {
+    if (!showListRequest) return;
+    setReaderJump(null);
+    setReaderKey(null);
+  }, [showListRequest]);
 
   useEffect(() => {
     if (!openSessionRequest) return;

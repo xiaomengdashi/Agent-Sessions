@@ -99,6 +99,7 @@ export default function App() {
   const [openSessionRequest, setOpenSessionRequest] = useState<
     { key: string } | undefined
   >();
+  const [showListRequest, setShowListRequest] = useState<object>();
   const [tabs, setTabs] = useState<TerminalTab[]>([]);
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const { data: sessions } = useSessionsQuery();
@@ -359,6 +360,7 @@ export default function App() {
   const showSessions = (filter: AppFilter, query?: string) => {
     setAppFilter(filter);
     setSessionQuery(query);
+    setShowListRequest({});
     setPage("sessions");
   };
 
@@ -471,6 +473,7 @@ export default function App() {
             appId={appFilter}
             initialQuery={sessionQuery}
             openSessionRequest={openSessionRequest}
+            showListRequest={showListRequest}
             onResume={(session) => void resume(session)}
             onHandoff={(session, target, document) =>
               void handoff(session, target, document)
