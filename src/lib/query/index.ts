@@ -4,17 +4,33 @@ import { appApi, sessionsApi, type AgentInfo } from "@/lib/api";
 import type { DeleteSessionOptions } from "@/lib/api/sessions";
 import { sessionKeys } from "@/lib/query/sessions";
 import { toast } from "@/lib/toast";
-import type { SessionMeta } from "@/types";
+import type { SessionMeta, SessionUsage } from "@/types";
 import { extractErrorMessage } from "@/utils/errorUtils";
+
+import { useAutoRefreshInterval } from "./settings";
 
 export { useSettingsQuery } from "./settings";
 
-export const useSessionsQuery = () =>
-  useQuery<SessionMeta[]>({
+export const useSessionsQuery = () => {
+  const refetchInterval = useAutoRefreshInterval();
+  return useQuery<SessionMeta[]>({
     queryKey: ["sessions"],
     queryFn: async () => sessionsApi.list(),
     staleTime: 30 * 1000,
+    refetchInterval,
   });
+};
+
+export const useUsageStatsQuery = (enabled = true) => {
+  const refetchInterval = useAutoRefreshInterval();
+  return useQuery<SessionUsage[]>({
+    queryKey: ["usageStats"],
+    queryFn: () => sessionsApi.usageStats(),
+    staleTime: 60 * 1000,
+    refetchInterval,
+    enabled,
+  });
+};
 
 export const useAgentsQuery = () =>
   useQuery<AgentInfo[]>({

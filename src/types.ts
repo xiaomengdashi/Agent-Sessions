@@ -57,6 +57,32 @@ export interface SessionContentSearchResult {
   status: SessionIndexStatus;
 }
 
+/** get_usage_stats：某个会话在某小时、某模型下的用量（Rust session_manager/usage.rs） */
+export interface UsageBucket {
+  /** 所在小时的起点（毫秒） */
+  hour: number;
+  /** 会话没记录模型时为空串 */
+  model: string;
+  requests: number;
+  /** 新增输入，不含缓存命中 */
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** 记录的费用 + 按内置价格表估算的费用 */
+  costUsd: number;
+  unpricedRequests: number;
+}
+
+export interface SessionUsage {
+  providerId: string;
+  sessionId: string;
+  sourcePath: string;
+  title?: string;
+  projectDir?: string;
+  buckets: UsageBucket[];
+}
+
 export interface SessionMeta {
   providerId: string;
   sessionId: string;

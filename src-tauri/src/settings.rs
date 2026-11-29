@@ -14,6 +14,10 @@ pub struct AppSettings {
     pub resume_target: Option<String>,
     /// light | dark | system
     pub theme: Option<String>,
+    /// 定时刷新会话列表和正在阅读的会话；缺省开启
+    pub auto_refresh_enabled: Option<bool>,
+    /// 定时刷新的间隔（秒）
+    pub auto_refresh_interval_secs: Option<u32>,
 }
 
 fn settings_path() -> PathBuf {

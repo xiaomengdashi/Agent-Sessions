@@ -12,6 +12,7 @@ import type {
   TranscriptChunk,
 } from "@/types";
 import { buildTurnIndex, buildTurns } from "@/components/sessions/reader/turns";
+import { useAutoRefreshInterval } from "./settings";
 
 /**
  * 会话阅读页的数据层：
@@ -174,6 +175,7 @@ export const useSessionTranscript = (
 ): SessionTranscriptResult => {
   const queryClient = useQueryClient();
   const queryKey = sessionKeys.transcript(providerId, sourcePath);
+  const refetchInterval = useAutoRefreshInterval();
   const query = useQuery<TranscriptState>({
     queryKey,
     queryFn: async () => {
@@ -185,6 +187,7 @@ export const useSessionTranscript = (
     },
     enabled: Boolean(providerId && sourcePath),
     staleTime: 30 * 1000,
+    refetchInterval,
   });
   const data = query.data ?? EMPTY_TRANSCRIPT;
   return {

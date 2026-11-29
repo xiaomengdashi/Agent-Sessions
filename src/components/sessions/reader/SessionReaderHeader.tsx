@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowRightLeft,
   ArrowUp,
   ChevronDown,
   ChevronLeft,
@@ -52,6 +53,7 @@ import {
   formatClock,
   formatShortDateTime,
   isSessionAppId,
+  type SessionAppId,
 } from "../utils";
 import { useReaderT } from "./i18n";
 import { PathChip } from "./PathChip";
@@ -84,6 +86,9 @@ export interface SessionReaderHeaderProps {
   onOpenTerminalSettings: () => void;
   onReload: () => void;
   onDelete: () => void;
+  /** 可以接力的 Agent（已安装、能从命令行启动、不是当前这个） */
+  handoffTargets: { id: SessionAppId; name: string }[];
+  onHandoff: (target: SessionAppId) => void;
 }
 
 export const SessionReaderHeader = memo(function SessionReaderHeader({
@@ -106,6 +111,8 @@ export const SessionReaderHeader = memo(function SessionReaderHeader({
   onOpenTerminalSettings,
   onReload,
   onDelete,
+  handoffTargets,
+  onHandoff,
 }: SessionReaderHeaderProps) {
   const { t } = useTranslation();
   const rt = useReaderT();
@@ -262,6 +269,49 @@ export const SessionReaderHeader = memo(function SessionReaderHeader({
       </Button>
     );
   }
+
+  const handoffMenu = (
+    <DropdownMenu>
+      <HoverTip
+        content={t("sessionManager.handoffTip", {
+          defaultValue: "生成交接说明，换一个 Agent 接着做",
+        })}
+      >
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="neutral"
+            size="regular"
+            disabled={!canCopyMarkdown || handoffTargets.length === 0}
+            className="shrink-0 gap-1.5 pe-2.5 ps-3"
+          >
+            <ArrowRightLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+            {t("sessionManager.handoff", { defaultValue: "接力" })}
+            <ChevronDown className="h-3.5 w-3.5 text-fg-2" strokeWidth={1.75} />
+          </Button>
+        </DropdownMenuTrigger>
+      </HoverTip>
+      <DropdownMenuContent
+        align="end"
+        className="w-[240px] rounded-panel p-1 shadow-v7-md"
+      >
+        <p className="m-0 px-2.5 pb-1.5 pt-1 text-caption text-fg-3">
+          {t("sessionManager.handoffMenuTitle", {
+            defaultValue: "交给哪个 Agent 接着做",
+          })}
+        </p>
+        {handoffTargets.map((target) => (
+          <DropdownMenuItem
+            key={target.id}
+            className={sessionMenuItemClass}
+            onSelect={() => onHandoff(target.id)}
+          >
+            <AppGlyph app={target.id} size={15} />
+            {target.name}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   const moreMenu = (
     <DropdownMenu>
@@ -437,6 +487,7 @@ export const SessionReaderHeader = memo(function SessionReaderHeader({
               </button>
             </HoverTip>
           </div>
+          {handoffMenu}
           {resume}
           {moreMenu}
         </>

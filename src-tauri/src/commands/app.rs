@@ -154,3 +154,13 @@ pub fn get_platform() -> &'static str {
 pub fn path_exists(path: String) -> bool {
     Path::new(&path).exists()
 }
+
+/// 重建已被删除的项目目录（恢复会话前），只接受绝对路径
+#[tauri::command]
+pub fn create_directory(path: String) -> Result<(), String> {
+    let path = Path::new(&path);
+    if !path.is_absolute() {
+        return Err("只能创建绝对路径".to_string());
+    }
+    std::fs::create_dir_all(path).map_err(|e| format!("无法创建目录 {}：{e}", path.display()))
+}

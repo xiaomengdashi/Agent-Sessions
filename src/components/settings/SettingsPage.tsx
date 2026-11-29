@@ -6,7 +6,12 @@ import { useTheme, type Theme } from "@/components/theme-provider";
 import { setLanguage } from "@/i18n";
 import { sessionsApi, type AppSettings } from "@/lib/api";
 import { isLinux, isMac, isWindows } from "@/lib/platform";
-import { useSettings, useSettingsQuery } from "@/lib/query/settings";
+import {
+  AUTO_REFRESH_INTERVALS_SECS,
+  DEFAULT_AUTO_REFRESH_SECS,
+  useSettings,
+  useSettingsQuery,
+} from "@/lib/query/settings";
 import { toast } from "@/lib/toast";
 import { extractErrorMessage } from "@/utils/errorUtils";
 
@@ -56,6 +61,13 @@ export function SettingsPage() {
       toast.error(extractErrorMessage(error));
     }
   };
+
+  const autoRefreshEnabled = settings?.autoRefreshEnabled !== false;
+  const autoRefreshSecs = AUTO_REFRESH_INTERVALS_SECS.includes(
+    settings?.autoRefreshIntervalSecs as (typeof AUTO_REFRESH_INTERVALS_SECS)[number],
+  )
+    ? settings!.autoRefreshIntervalSecs!
+    : DEFAULT_AUTO_REFRESH_SECS;
 
   const toggleContentSearch = async (enabled: boolean) => {
     await save({ sessionContentSearchEnabled: enabled });
@@ -131,6 +143,43 @@ export function SettingsPage() {
                 ))}
               </select>
             </Row>
+          </Section>
+
+          <Section title={t("app.refreshSection", { defaultValue: "自动刷新" })}>
+            <Row
+              label={t("app.autoRefresh", { defaultValue: "自动刷新会话" })}
+              hint={t("app.autoRefreshHint", {
+                defaultValue: "定时重新扫描会话列表，正在阅读的会话也会跟着更新",
+              })}
+            >
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-[var(--action-bg)]"
+                checked={autoRefreshEnabled}
+                onChange={(event) =>
+                  void save({ autoRefreshEnabled: event.target.checked })
+                }
+              />
+            </Row>
+            {autoRefreshEnabled && (
+              <Row label={t("app.autoRefreshInterval", { defaultValue: "刷新间隔" })}>
+                <SegmentedControl<string>
+                  aria-label={t("app.autoRefreshInterval", { defaultValue: "刷新间隔" })}
+                  value={String(autoRefreshSecs)}
+                  onValueChange={(value) =>
+                    void save({ autoRefreshIntervalSecs: Number(value) })
+                  }
+                  className="h-8 rounded-[8px] [&>button]:rounded-[5px] [&>button]:px-3"
+                  items={AUTO_REFRESH_INTERVALS_SECS.map((secs) => ({
+                    value: String(secs),
+                    label:
+                      secs < 60
+                        ? t("app.seconds", { defaultValue: "{{count}} 秒", count: secs })
+                        : t("app.minutes", { defaultValue: "{{count}} 分钟", count: secs / 60 }),
+                  }))}
+                />
+              </Row>
+            )}
           </Section>
 
           <Section title={t("app.searchSection", { defaultValue: "搜索" })}>

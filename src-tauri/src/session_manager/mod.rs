@@ -3,10 +3,12 @@ pub mod content;
 #[cfg(windows)]
 pub(crate) mod hermes_wsl;
 pub mod model;
+mod pricing_data;
 pub mod providers;
 pub mod search;
 mod search_revision;
 pub mod terminal;
+pub mod usage;
 
 use crate::sync_utils::MutexExt;
 use serde::{Deserialize, Serialize};

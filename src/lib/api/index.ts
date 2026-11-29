@@ -40,6 +40,9 @@ export interface AppSettings {
   sessionContentSearchEnabled: boolean;
   resumeTarget?: "builtin" | "external" | null;
   theme?: "light" | "dark" | "system" | null;
+  /** 缺省（null）视为开启 */
+  autoRefreshEnabled?: boolean | null;
+  autoRefreshIntervalSecs?: number | null;
 }
 
 export const appApi = {
@@ -49,6 +52,7 @@ export const appApi = {
     invoke<AppSettings>("save_settings", { settings }),
   getPlatform: () => invoke<string>("get_platform"),
   pathExists: (path: string) => invoke<boolean>("path_exists", { path }),
+  createDirectory: (path: string) => invoke<void>("create_directory", { path }),
   revealPath: (path: string) =>
     invoke<boolean>("reveal_session_path", { path }),
 };

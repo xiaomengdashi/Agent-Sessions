@@ -17,6 +17,16 @@ pub async fn list_sessions() -> Result<Vec<session_manager::SessionMeta>, String
     Ok(sessions)
 }
 
+/// 全部会话的用量（按小时、模型分桶），只重新统计文件有变化的会话
+#[tauri::command]
+pub async fn get_usage_stats() -> Result<Vec<session_manager::usage::SessionUsage>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        session_manager::usage::collect(&session_manager::scan_sessions())
+    })
+    .await
+    .map_err(|e| format!("Failed to collect usage: {e}"))
+}
+
 /// 在后台把会话正文索引同步到当前会话列表；进度通过 `session-index-status` 事件推送。
 /// 已在同步时只排一次重跑，立即返回当前进度。
 #[tauri::command]
@@ -262,6 +272,26 @@ pub async fn delete_sessions(
     tauri::async_runtime::spawn_blocking(move || session_manager::delete_sessions(&items))
         .await
         .map_err(|e| format!("Failed to delete sessions: {e}"))
+}
+
+/// 写入跨 Agent 接力的交接文档（`~/.agent-sessions/handoff/<name>.md`），返回完整路径。
+/// `name` 只能由字母、数字、`-`、`_`、`.` 组成，不能借它写到别的目录。
+#[tauri::command]
+pub async fn write_handoff_file(name: String, content: String) -> Result<String, String> {
+    let valid = !name.is_empty()
+        && name.len() <= 160
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if !valid {
+        return Err(format!("无效的交接文档名：{name}"));
+    }
+    let path = crate::config::get_app_config_dir()
+        .join("handoff")
+        .join(format!("{name}.md"));
+    crate::config::write_text_file(&path, &content)?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 /// 把会话导出为 Markdown 文件：由后端弹出保存对话框并写入。写入路径只能是用户在

@@ -23,6 +23,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   Bot,
+  ChartColumn,
   Folder,
   History,
   LayoutGrid,
@@ -42,14 +43,25 @@ import {
   SESSION_APP_IDS,
   type SessionAppId,
 } from "@/components/sessions/utils";
+import {
+  MissingProjectDialog,
+  type LaunchPurpose,
+  type MissingProjectChoice,
+} from "@/components/sessions/MissingProjectDialog";
 import { SettingsPage } from "@/components/settings/SettingsPage";
+import { UsagePage } from "@/components/usage/UsagePage";
 import { AppGlyph, APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import {
   TerminalWorkspace,
   type TerminalTab,
 } from "@/components/terminal/TerminalWorkspace";
 import { appApi, sessionsApi, type AppId } from "@/lib/api";
-import { AGENT_START_COMMAND } from "@/lib/agents";
+import {
+  AGENT_PROMPT_ARG,
+  AGENT_START_COMMAND,
+  shellQuote,
+} from "@/lib/agents";
+import { handoffFileName } from "@/components/sessions/reader/handoff";
 import { DRAG_REGION_ATTR, isMac } from "@/lib/platform";
 import { useSessionsQuery, useSettingsQuery } from "@/lib/query";
 import { toast } from "@/lib/toast";
@@ -58,7 +70,13 @@ import type { SessionMeta } from "@/types";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { generateUUID } from "@/utils/uuid";
 
-type Page = "sessions" | "projects" | "agents" | "terminal" | "settings";
+type Page =
+  | "sessions"
+  | "projects"
+  | "agents"
+  | "usage"
+  | "terminal"
+  | "settings";
 
 const AGENT_ORDER_STORAGE_KEY = "agent-sessions.sidebar.agentOrder";
 
@@ -78,6 +96,9 @@ export default function App() {
   const [page, setPage] = useState<Page>("sessions");
   const [appFilter, setAppFilter] = useState<AppFilter>("all");
   const [sessionQuery, setSessionQuery] = useState<string | undefined>();
+  const [openSessionRequest, setOpenSessionRequest] = useState<
+    { key: string } | undefined
+  >();
   const [tabs, setTabs] = useState<TerminalTab[]>([]);
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const { data: sessions } = useSessionsQuery();
@@ -161,39 +182,90 @@ export default function App() {
     [t],
   );
 
-  const resume = useCallback(
-    async (session: SessionMeta) => {
-      const command = session.resumeCommand;
-      if (!command) return;
+  const [missingDir, setMissingDir] = useState<{
+    dir: string;
+    purpose: LaunchPurpose;
+    resolve: (choice: MissingProjectChoice | null) => void;
+  } | null>(null);
+
+  /**
+   * 启动前检查：Agent 的命令行程序还在、工作目录还在。
+   * 返回实际使用的工作目录；用户取消或无法启动时返回 undefined。
+   */
+  const precheckLaunch = useCallback(
+    async (
+      providerId: string,
+      command: string,
+      cwd: string | null | undefined,
+      purpose: LaunchPurpose,
+    ): Promise<{ cwd: string | null } | undefined> => {
       const agent = await appApi
         .listAgents()
-        .then((list) => list.find((a) => a.id === session.providerId))
+        .then((list) => list.find((a) => a.id === providerId))
         .catch(() => undefined);
       if (agent && !agent.binaryPath) {
         await navigator.clipboard.writeText(command).catch(() => undefined);
         toast.error(
           t("app.agentCliMissing", {
             defaultValue:
-              "找不到 {{name}} 的命令行程序，可能已被卸载或移动。重新安装后即可恢复，恢复命令已复制。",
+              "找不到 {{name}} 的命令行程序，可能已被卸载或移动。重新安装后再试，命令已复制。",
             name: agent.name,
           }),
         );
-        return;
+        return undefined;
       }
+      if (!cwd || (await appApi.pathExists(cwd).catch(() => true))) {
+        return { cwd: cwd ?? null };
+      }
+      const choice = await new Promise<MissingProjectChoice | null>((resolve) =>
+        setMissingDir({ dir: cwd, purpose, resolve }),
+      );
+      setMissingDir(null);
+      if (choice === "home") return { cwd: null };
+      if (choice !== "recreate") return undefined;
+      try {
+        await appApi.createDirectory(cwd);
+        return { cwd };
+      } catch (error) {
+        toast.error(extractErrorMessage(error));
+        return undefined;
+      }
+    },
+    [t],
+  );
+
+  /** 按设置在内置终端或外部终端里执行命令（恢复会话、跨 Agent 接力都走这里） */
+  const runAgentCommand = useCallback(
+    async (options: {
+      providerId: string;
+      command: string;
+      cwd?: string | null;
+      title: string;
+      purpose: LaunchPurpose;
+    }) => {
+      const checked = await precheckLaunch(
+        options.providerId,
+        options.command,
+        options.cwd,
+        options.purpose,
+      );
+      if (!checked) return;
       if (settings?.resumeTarget === "external") {
         try {
           await sessionsApi.launchTerminal({
-            command,
-            cwd: session.projectDir ?? undefined,
+            command: options.command,
+            cwd: checked.cwd ?? undefined,
           });
           toast.success(
-            t("app.launchedExternal", { defaultValue: "已在外部终端中恢复" }),
+            t("app.launchedExternal", { defaultValue: "已在外部终端中启动" }),
           );
         } catch (error) {
-          await navigator.clipboard.writeText(command).catch(() => undefined);
+          await navigator.clipboard
+            .writeText(options.command)
+            .catch(() => undefined);
           toast.error(
             t("app.launchExternalFailed", {
-              defaultValue: "无法打开外部终端：{{error}}。恢复命令已复制。",
+              defaultValue: "无法打开外部终端：{{error}}。命令已复制。",
               error: extractErrorMessage(error),
             }),
           );
@@ -201,13 +273,76 @@ export default function App() {
         return;
       }
       openTerminal({
-        cwd: session.projectDir,
-        command,
-        providerId: session.providerId,
-        title: formatSessionTitle(session),
+        cwd: checked.cwd,
+        command: options.command,
+        providerId: options.providerId,
+        title: options.title,
       });
     },
-    [openTerminal, settings?.resumeTarget, t],
+    [openTerminal, precheckLaunch, settings?.resumeTarget, t],
+  );
+
+  const resume = useCallback(
+    async (session: SessionMeta) => {
+      if (!session.resumeCommand) return;
+      await runAgentCommand({
+        providerId: session.providerId,
+        command: session.resumeCommand,
+        cwd: session.projectDir,
+        title: formatSessionTitle(session),
+        purpose: "resume",
+      });
+    },
+    [runAgentCommand],
+  );
+
+  /** 跨 Agent 接力：写交接文档，在原项目目录里启动目标 Agent，让它先读文档再接着做 */
+  const handoff = useCallback(
+    async (session: SessionMeta, target: SessionAppId, document: string) => {
+      const start = AGENT_START_COMMAND[target];
+      if (!start) return;
+      let path: string;
+      try {
+        path = await sessionsApi.writeHandoff(handoffFileName(session), document);
+      } catch (error) {
+        toast.error(
+          t("app.handoffWriteFailed", {
+            defaultValue: "无法写入交接文档：{{error}}",
+            error: extractErrorMessage(error),
+          }),
+        );
+        return;
+      }
+      const source = APP_DISPLAY_NAME[session.providerId as SessionAppId] ?? session.providerId;
+      const prompt = t("app.handoffPrompt", {
+        defaultValue:
+          "请先阅读交接文档 {{path}}，了解之前在 {{source}} 里的进展，然后接着完成任务。",
+        path,
+        source,
+      });
+      const promptArg = AGENT_PROMPT_ARG[target];
+      const command =
+        promptArg === undefined
+          ? start
+          : `${start} ${promptArg ? `${promptArg} ` : ""}${shellQuote(prompt)}`;
+      if (promptArg === undefined) {
+        await navigator.clipboard.writeText(prompt).catch(() => undefined);
+        toast.info(
+          t("app.handoffPasteHint", {
+            defaultValue: "已复制交接提示，{{target}} 启动后粘贴发送即可。",
+            target: APP_DISPLAY_NAME[target],
+          }),
+        );
+      }
+      await runAgentCommand({
+        providerId: target,
+        command,
+        cwd: session.projectDir,
+        title: `${APP_DISPLAY_NAME[target]} · ${formatSessionTitle(session)}`,
+        purpose: "handoff",
+      });
+    },
+    [runAgentCommand, t],
   );
 
   const closeTab = (id: string) => {
@@ -262,6 +397,12 @@ export default function App() {
             label="Agents"
             active={page === "agents"}
             onClick={() => setPage("agents")}
+          />
+          <NavItem
+            icon={<ChartColumn className="h-4 w-4" />}
+            label={t("usage.pageTitle", { defaultValue: "用量" })}
+            active={page === "usage"}
+            onClick={() => setPage("usage")}
           />
           <NavItem
             icon={<SquareTerminal className="h-4 w-4" />}
@@ -330,7 +471,11 @@ export default function App() {
             appId={appFilter}
             onAppIdChange={setAppFilter}
             initialQuery={sessionQuery}
+            openSessionRequest={openSessionRequest}
             onResume={(session) => void resume(session)}
+            onHandoff={(session, target, document) =>
+              void handoff(session, target, document)
+            }
             onOpenTerminalSettings={() => setPage("settings")}
           />
         </div>
@@ -375,8 +520,24 @@ export default function App() {
             )
           }
         />
+        {page === "usage" && (
+          <UsagePage
+            onOpenSession={(usage) => {
+              showSessions("all", "");
+              setOpenSessionRequest({
+                key: `${usage.providerId}:${usage.sessionId}:${usage.sourcePath}`,
+              });
+            }}
+          />
+        )}
         {page === "settings" && <SettingsPage />}
       </main>
+      <MissingProjectDialog
+        projectDir={missingDir?.dir ?? null}
+        purpose={missingDir?.purpose ?? "resume"}
+        onChoose={(choice) => missingDir?.resolve(choice)}
+        onCancel={() => missingDir?.resolve(null)}
+      />
     </div>
   );
 }

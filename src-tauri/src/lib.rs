@@ -29,6 +29,7 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .invoke_handler(tauri::generate_handler![
             commands::session_manager::list_sessions,
+            commands::session_manager::get_usage_stats,
             commands::session_manager::sync_session_index,
             commands::session_manager::cancel_session_content_search,
             commands::session_manager::search_session_content,
@@ -42,11 +43,13 @@ pub fn run() {
             commands::session_manager::delete_session,
             commands::session_manager::delete_sessions,
             commands::session_manager::export_session_markdown,
+            commands::session_manager::write_handoff_file,
             commands::app::list_agents,
             commands::app::get_settings,
             commands::app::save_settings,
             commands::app::get_platform,
             commands::app::path_exists,
+            commands::app::create_directory,
             commands::pty::pty_spawn,
             commands::pty::pty_write,
             commands::pty::pty_resize,

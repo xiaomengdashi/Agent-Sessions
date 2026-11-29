@@ -7,6 +7,7 @@ import type {
   SessionIndexStatus,
   SessionMessage,
   SessionMeta,
+  SessionUsage,
   TranscriptChunk,
 } from "@/types";
 
@@ -40,6 +41,10 @@ export interface BlockContentPage {
 export const sessionsApi = {
   async list(): Promise<SessionMeta[]> {
     return await invoke("list_sessions");
+  },
+
+  async usageStats(): Promise<SessionUsage[]> {
+    return await invoke("get_usage_stats");
   },
 
   /** 后台同步正文索引；立即返回当前进度，之后的进度走 session-index-status 事件 */
@@ -140,6 +145,11 @@ export const sessionsApi = {
     content: string,
   ): Promise<string | null> {
     return await invoke("export_session_markdown", { defaultName, content });
+  },
+
+  /** 写入交接文档，返回完整路径 */
+  async writeHandoff(name: string, content: string): Promise<string> {
+    return await invoke("write_handoff_file", { name, content });
   },
 
   async delete(options: DeleteSessionOptions): Promise<boolean> {

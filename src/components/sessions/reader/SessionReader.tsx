@@ -24,10 +24,14 @@ import { useMoneyFormat } from "@/hooks/useMoneyFormat";
 import { cn } from "@/lib/utils";
 import type { SessionMessage, SessionMeta, TurnIndex } from "@/types";
 import { extractErrorMessage } from "@/utils/errorUtils";
-import { getBaseName } from "../utils";
+import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
+import { AGENT_START_COMMAND } from "@/lib/agents";
+import { useAgentsQuery } from "@/lib/query";
+import { getBaseName, isSessionAppId, type SessionAppId } from "../utils";
 import { getAgentReaderStyle } from "./agentStyles";
 import { ReaderContext, type ReaderContextValue } from "./context";
 import { transcriptToMarkdown, turnToMarkdown } from "./exportMarkdown";
+import { buildHandoffDocument } from "./handoff";
 import { useReaderT } from "./i18n";
 import { SessionEventRow, SessionInjectedRow } from "./SessionEventRow";
 import {
@@ -158,6 +162,8 @@ export interface SessionReaderProps {
   onOpenTerminalSettings: () => void;
   onReload: () => void;
   onDelete: () => void;
+  /** 跨 Agent 接力：交接文档已生成，交给外层写文件并启动目标 Agent */
+  onHandoff: (target: SessionAppId, document: string) => void;
 }
 
 /**
@@ -181,8 +187,10 @@ export function SessionReader({
   onOpenTerminalSettings,
   onReload,
   onDelete,
+  onHandoff,
 }: SessionReaderProps) {
   const { t } = useTranslation();
+  const { data: agents } = useAgentsQuery();
   const rt = useReaderT();
   const { moneyCompact } = useMoneyFormat();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -313,6 +321,14 @@ export function SessionReader({
     pendingMessageRef.current = undefined;
     setFindIndex(findMatchPositionForMessage(turns, search, target));
   }, [search, transcriptReady, turns]);
+
+  // 只是标题等元数据命中、正文里没有这个词：读完后收起查找栏，不留一个 0/0
+  const pendingEmptyCheckRef = useRef(Boolean(initialFind));
+  useEffect(() => {
+    if (!pendingEmptyCheckRef.current || !transcriptReady || !search) return;
+    pendingEmptyCheckRef.current = false;
+    if (search.total === 0) setFindOpen(false);
+  }, [search, transcriptReady]);
 
   // 查找：跳到当前命中所在行
   useEffect(() => {
@@ -473,6 +489,33 @@ export function SessionReader({
       toast.error(rt("exportFailed", { error: extractErrorMessage(error) }));
     }
   }, [exportOptions, rt, session.sessionId, title, turns]);
+
+  const handoffTargets = useMemo(
+    () =>
+      (agents ?? [])
+        .filter(
+          (agent) =>
+            agent.binaryPath &&
+            agent.id !== session.providerId &&
+            isSessionAppId(agent.id) &&
+            AGENT_START_COMMAND[agent.id],
+        )
+        .map((agent) => ({
+          id: agent.id as SessionAppId,
+          name: APP_DISPLAY_NAME[agent.id as SessionAppId] ?? agent.name,
+        })),
+    [agents, session.providerId],
+  );
+
+  const handoff = useCallback(
+    (target: SessionAppId) => {
+      onHandoff(
+        target,
+        buildHandoffDocument({ session, title, appName, turns, exportOptions }),
+      );
+    },
+    [appName, exportOptions, onHandoff, session, title, turns],
+  );
 
   const openFind = () => {
     setFindOpen(true);
@@ -796,6 +839,8 @@ export function SessionReader({
           onOpenTerminalSettings={onOpenTerminalSettings}
           onReload={onReload}
           onDelete={onDelete}
+          handoffTargets={handoffTargets}
+          onHandoff={handoff}
         />
         <SessionReaderToolbar
           session={session}

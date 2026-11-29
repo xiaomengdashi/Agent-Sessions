@@ -12,6 +12,17 @@ export const useSettingsQuery = () =>
     staleTime: Infinity,
   });
 
+export const AUTO_REFRESH_INTERVALS_SECS = [10, 30, 60, 300] as const;
+export const DEFAULT_AUTO_REFRESH_SECS = 30;
+
+/** 自动刷新的间隔（毫秒）；关闭时为 false，可直接给 TanStack Query 的 refetchInterval */
+export const useAutoRefreshInterval = (): number | false => {
+  const { data } = useSettingsQuery();
+  if (!data || data.autoRefreshEnabled === false) return false;
+  const secs = data.autoRefreshIntervalSecs;
+  return (secs && secs >= 5 ? secs : DEFAULT_AUTO_REFRESH_SECS) * 1000;
+};
+
 /** 先改缓存，再落盘 */
 export function useSettings() {
   const queryClient = useQueryClient();

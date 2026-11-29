@@ -142,18 +142,24 @@ interface SessionManagerPageProps {
   onAppIdChange?: (appId: AppFilter) => void;
   /** 外部带进来的搜索词（项目页点「查看会话」） */
   initialQuery?: string;
+  /** 外部要求直接打开某个会话（用量页点会话）；每次请求换一个新对象 */
+  openSessionRequest?: { key: string };
   /** 在内置终端里恢复会话 */
   onResume: (session: SessionMeta) => void;
   /** 打开设置里的「首选终端」 */
   onOpenTerminalSettings?: () => void;
+  /** 跨 Agent 接力：把交接文档交给目标 Agent */
+  onHandoff: (session: SessionMeta, target: SessionAppId, document: string) => void;
 }
 
 export function SessionManagerPage({
   appId,
   onAppIdChange,
   initialQuery,
+  openSessionRequest,
   onResume,
   onOpenTerminalSettings,
+  onHandoff,
 }: SessionManagerPageProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -197,6 +203,12 @@ export function SessionManagerPage({
   useEffect(() => {
     if (initialQuery !== undefined) setQuery(initialQuery);
   }, [initialQuery]);
+
+  useEffect(() => {
+    if (!openSessionRequest) return;
+    setReaderJump(null);
+    setReaderKey(openSessionRequest.key);
+  }, [openSessionRequest]);
 
   useEffect(() => {
     try {
@@ -381,14 +393,14 @@ export function SessionManagerPage({
     }
   }, [readerKey, readerSession, isLoading]);
 
-  // 从正文命中打开的会话：阅读页带上查询词，并跳到摘录所在的那条消息
+  // 带着搜索词打开的会话：阅读页展开查找栏；正文命中时跳到摘录所在的那条消息，否则跳到第一个命中
   const readerHit = readerSession ? contentHitOf(readerSession) : undefined;
   const readerInitialFind = useMemo(() => {
-    if (!trimmedQuery || !readerHit) return undefined;
+    if (!trimmedQuery) return undefined;
     const messageIndex =
       readerJump && readerJump.key === readerKey
         ? readerJump.messageIndex
-        : readerHit.snippets[0]?.messageIndex;
+        : readerHit?.snippets[0]?.messageIndex;
     return { query: trimmedQuery, messageIndex };
   }, [trimmedQuery, readerHit, readerJump, readerKey]);
 
@@ -1176,6 +1188,9 @@ export function SessionManagerPage({
             onOpenTerminalSettings={onOpenTerminalSettings ?? (() => undefined)}
             onReload={() => void reloadMessages()}
             onDelete={() => openDelete([readerSession], "reader")}
+            onHandoff={(target, document) =>
+              onHandoff(readerSession, target, document)
+            }
           />
         )}
 
