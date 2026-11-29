@@ -182,6 +182,30 @@ export function summarizeUsage(
   };
 }
 
+/** 本地日期键：年-月-日 */
+export const dayKey = (date: Date) =>
+  `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+
+/** 按天汇总（热力图用）：不限时间，只按 Agent 过滤；first 是最早有用量那天的零点 */
+export function dailyUsage(
+  stats: SessionUsage[],
+  agent: string | null,
+): { byDay: Map<string, UsageTotals>; first: number | null } {
+  const byDay = new Map<string, UsageTotals>();
+  let first: number | null = null;
+  for (const session of stats) {
+    if (agent && session.providerId !== agent) continue;
+    for (const bucket of session.buckets) {
+      const key = dayKey(new Date(bucket.hour));
+      const totals = byDay.get(key) ?? emptyTotals();
+      addBucket(totals, bucket);
+      byDay.set(key, totals);
+      first = first === null ? bucket.hour : Math.min(first, bucket.hour);
+    }
+  }
+  return { byDay, first: first === null ? null : startOfDay(first) };
+}
+
 function buildSeries(
   buckets: UsageBucket[],
   range: UsageRange,

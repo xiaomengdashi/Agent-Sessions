@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import type { SessionUsage } from "@/types";
 import {
   cacheHitRate,
+  dailyUsage,
   metricValue,
   summarizeUsage,
   totalTokens,
@@ -29,6 +30,8 @@ import {
   formatTokensCompact,
   getLocaleFromLanguage,
 } from "./format";
+import { UsageHeatmap } from "./UsageHeatmap";
+import { UsageTooltipCard } from "./UsageTooltipCard";
 
 const RANGE_KEY = "agent-sessions.usage.range";
 const METRIC_KEY = "agent-sessions.usage.metric";
@@ -85,8 +88,16 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
   const { money, moneyTitle } = useMoneyFormat();
   const query = useUsageStatsQuery();
   const now = useNow();
-  const [range, setRange] = useRemembered<UsageRange>(RANGE_KEY, USAGE_RANGES, "7d");
-  const [metric, setMetric] = useRemembered<UsageMetric>(METRIC_KEY, USAGE_METRICS, "cost");
+  const [range, setRange] = useRemembered<UsageRange>(
+    RANGE_KEY,
+    USAGE_RANGES,
+    "7d",
+  );
+  const [metric, setMetric] = useRemembered<UsageMetric>(
+    METRIC_KEY,
+    USAGE_METRICS,
+    "cost",
+  );
   const [tab, setTab] = useRemembered<UsageTab>(TAB_KEY, TABS, "agents");
   const [agent, setAgent] = useState<string | null>(null);
   const [tokensOpen, setTokensOpen] = useState(false);
@@ -94,6 +105,10 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
   const summary = useMemo(
     () => summarizeUsage(query.data ?? [], { range, agent, now }),
     [query.data, range, agent, now],
+  );
+  const daily = useMemo(
+    () => (range === "all" ? dailyUsage(query.data ?? [], agent) : null),
+    [query.data, range, agent],
   );
   const agents = useMemo(() => {
     const list = [...summary.agents];
@@ -188,7 +203,8 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
             {query.isError
               ? String(query.error)
               : t("usage.emptyBody", {
-                  defaultValue: "本机会话里没有找到 Token 记录。用 Agent 对话后再来看看。",
+                  defaultValue:
+                    "本机会话里没有找到 Token 记录。用 Agent 对话后再来看看。",
                 })}
           </p>
         </div>
@@ -197,10 +213,22 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
   }
 
   const tokenParts: { label: string; value: number }[] = [
-    { label: t("usage.freshInput", { defaultValue: "新增输入" }), value: totals.inputTokens },
-    { label: t("usage.outputTokens", { defaultValue: "输出" }), value: totals.outputTokens },
-    { label: t("usage.cacheCreationTokens", { defaultValue: "缓存写入" }), value: totals.cacheWriteTokens },
-    { label: t("usage.cacheReadTokens", { defaultValue: "缓存命中" }), value: totals.cacheReadTokens },
+    {
+      label: t("usage.freshInput", { defaultValue: "新增输入" }),
+      value: totals.inputTokens,
+    },
+    {
+      label: t("usage.outputTokens", { defaultValue: "输出" }),
+      value: totals.outputTokens,
+    },
+    {
+      label: t("usage.cacheCreationTokens", { defaultValue: "缓存写入" }),
+      value: totals.cacheWriteTokens,
+    },
+    {
+      label: t("usage.cacheReadTokens", { defaultValue: "缓存命中" }),
+      value: totals.cacheReadTokens,
+    },
   ];
 
   return (
@@ -212,7 +240,10 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
           value={range}
           onValueChange={setRange}
           className="h-8 rounded-[8px] [&>button]:rounded-[5px] [&>button]:px-3"
-          items={USAGE_RANGES.map((value) => ({ value, label: rangeLabels[value] }))}
+          items={USAGE_RANGES.map((value) => ({
+            value,
+            label: rangeLabels[value],
+          }))}
         />
         <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
         <div
@@ -235,7 +266,10 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
                 aria-pressed={agent === id}
                 aria-label={agentName(id)}
                 onClick={() => setAgent(agent === id ? null : id)}
-                className={cn(chipClass(agent === id), "w-[30px] justify-center px-0")}
+                className={cn(
+                  chipClass(agent === id),
+                  "w-[30px] justify-center px-0",
+                )}
               >
                 {isSessionAppId(id) && (
                   <AppGlyph
@@ -286,13 +320,19 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
           >
             {t("usage.tokenBreakdown", { defaultValue: "Token 构成" })}
             <ChevronDown
-              className={cn("h-3.5 w-3.5 transition-transform", tokensOpen && "rotate-180")}
+              className={cn(
+                "h-3.5 w-3.5 transition-transform",
+                tokensOpen && "rotate-180",
+              )}
             />
           </button>
           {tokensOpen && (
             <div className="grid grid-cols-4 divide-x divide-border border-b border-border">
               {tokenParts.map((part) => (
-                <div key={part.label} className="flex flex-col gap-0.5 px-4 py-2.5">
+                <div
+                  key={part.label}
+                  className="flex flex-col gap-0.5 px-4 py-2.5"
+                >
                   <span className="text-caption text-fg-3">{part.label}</span>
                   <span
                     className="text-section tabular-nums text-fg-2"
@@ -304,19 +344,29 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
               ))}
             </div>
           )}
-          <TrendChart
-            series={summary.series}
-            metric={metric}
-            locale={locale}
-            fmtMoney={fmtMoney}
-            formatValue={(value) =>
-              metric === "cost"
-                ? fmtMoney(value)
-                : metric === "tokens"
-                  ? formatTokensCompact(value, locale)
-                  : fmtInt(value, locale)
-            }
-          />
+          {daily ? (
+            <UsageHeatmap
+              byDay={daily.byDay}
+              first={daily.first}
+              metric={metric}
+              locale={locale}
+              fmtMoney={fmtMoney}
+            />
+          ) : (
+            <TrendChart
+              series={summary.series}
+              metric={metric}
+              locale={locale}
+              fmtMoney={fmtMoney}
+              formatValue={(value) =>
+                metric === "cost"
+                  ? fmtMoney(value)
+                  : metric === "tokens"
+                    ? formatTokensCompact(value, locale)
+                    : fmtInt(value, locale)
+              }
+            />
+          )}
           {totals.unpricedRequests > 0 && (
             <p className="m-0 border-t border-border px-4 py-2 text-caption text-fg-3">
               {t("usage.unpricedNote", {
@@ -382,7 +432,9 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
             onRowClick={
               tab === "sessions"
                 ? (row) => {
-                    const item = summary.bySession.find((s) => s.key === row.key);
+                    const item = summary.bySession.find(
+                      (s) => s.key === row.key,
+                    );
                     if (item) onOpenSession(item.session);
                   }
                 : undefined
@@ -391,7 +443,9 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
               if (tab === "agents") {
                 return (
                   <span className="flex min-w-0 items-center gap-2">
-                    {isSessionAppId(row.key) && <AppGlyph app={row.key} size={15} />}
+                    {isSessionAppId(row.key) && (
+                      <AppGlyph app={row.key} size={15} />
+                    )}
                     <span className="truncate">{agentName(row.key)}</span>
                   </span>
                 );
@@ -399,11 +453,16 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
               if (tab === "models") {
                 return (
                   <span className="truncate font-mono text-caption">
-                    {row.key || t("usage.unknownModel", { defaultValue: "（未记录模型）" })}
+                    {row.key ||
+                      t("usage.unknownModel", {
+                        defaultValue: "（未记录模型）",
+                      })}
                   </span>
                 );
               }
-              const session = summary.bySession.find((item) => item.key === row.key)!.session;
+              const session = summary.bySession.find(
+                (item) => item.key === row.key,
+              )!.session;
               return (
                 <button
                   type="button"
@@ -415,7 +474,9 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
                   )}
                   <span className="truncate">
                     {session.title?.trim() ||
-                      t("usage.untitledSession", { defaultValue: "未命名会话" })}
+                      t("usage.untitledSession", {
+                        defaultValue: "未命名会话",
+                      })}
                   </span>
                 </button>
               );
@@ -438,7 +499,9 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
 const chipClass = (pressed: boolean) =>
   cn(
     "relative inline-flex h-[26px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[5px] px-2 text-body transition-colors duration-150",
-    pressed ? "bg-subtle font-semibold text-fg-1" : "font-medium text-fg-2 hover:text-fg-1",
+    pressed
+      ? "bg-subtle font-semibold text-fg-1"
+      : "font-medium text-fg-2 hover:text-fg-1",
   );
 
 function MetricCell({
@@ -456,7 +519,12 @@ function MetricCell({
 }) {
   const body = (
     <>
-      <span className={cn("truncate text-caption", selected ? "text-fg-1" : "text-fg-2")}>
+      <span
+        className={cn(
+          "truncate text-caption",
+          selected ? "text-fg-1" : "text-fg-2",
+        )}
+      >
         {label}
       </span>
       <span
@@ -471,7 +539,11 @@ function MetricCell({
     </>
   );
   if (!onSelect) {
-    return <div className="flex min-w-0 flex-col gap-0.5 px-4 pb-3.5 pt-2.5">{body}</div>;
+    return (
+      <div className="flex min-w-0 flex-col gap-0.5 px-4 pb-3.5 pt-2.5">
+        {body}
+      </div>
+    );
   }
   return (
     <button
@@ -494,7 +566,9 @@ function useElementWidth<T extends HTMLElement>() {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    const observer = new ResizeObserver(([entry]) =>
+      setWidth(entry.contentRect.width),
+    );
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -543,26 +617,55 @@ function TrendChart({
       return `${String(date.getHours()).padStart(2, "0")}:00`;
     }
     if (point.unit === "month") {
-      return date.toLocaleDateString(locale, { year: "numeric", month: "short" });
+      return date.toLocaleDateString(locale, {
+        year: "numeric",
+        month: "short",
+      });
     }
     return date.toLocaleDateString(
       locale,
-      long ? { year: "numeric", month: "short", day: "numeric", weekday: "short" } : { month: "numeric", day: "numeric" },
+      long
+        ? { year: "numeric", month: "short", day: "numeric", weekday: "short" }
+        : { month: "numeric", day: "numeric" },
     );
   };
-  const labelEvery = Math.max(1, Math.ceil(series.length / Math.max(1, plotWidth / 56)));
+  const labelEvery = Math.max(
+    1,
+    Math.ceil(series.length / Math.max(1, plotWidth / 56)),
+  );
   const hovered = hover !== null ? series[hover] : undefined;
 
   return (
-    <div ref={ref} className="relative px-2 pb-2 pt-4" style={{ height: CHART_HEIGHT + 16 }}>
+    <div
+      ref={ref}
+      className="relative px-2 pb-2 pt-4"
+      style={{ height: CHART_HEIGHT + 16 }}
+    >
       {width > 0 && series.length > 0 && (
-        <svg width={width - 16} height={CHART_HEIGHT} role="img" aria-label={t("usage.trend", { defaultValue: "用量趋势" })}>
+        <svg
+          width={width - 16}
+          height={CHART_HEIGHT}
+          role="img"
+          aria-label={t("usage.trend", { defaultValue: "用量趋势" })}
+        >
           {[0, 1, 2, 3, 4].map((i) => {
             const y = 6 + plotHeight - (plotHeight * i) / 4;
             return (
               <g key={i}>
-                <line x1={AXIS_WIDTH} x2={width - 16} y1={y} y2={y} className="stroke-border" strokeDasharray={i ? "3 3" : undefined} />
-                <text x={AXIS_WIDTH - 8} y={y + 4} textAnchor="end" className="fill-fg-3 text-[10px] tabular-nums">
+                <line
+                  x1={AXIS_WIDTH}
+                  x2={width - 16}
+                  y1={y}
+                  y2={y}
+                  className="stroke-border"
+                  strokeDasharray={i ? "3 3" : undefined}
+                />
+                <text
+                  x={AXIS_WIDTH - 8}
+                  y={y + 4}
+                  textAnchor="end"
+                  className="fill-fg-3 text-[10px] tabular-nums"
+                >
                   {formatValue((max * i) / 4)}
                 </text>
               </g>
@@ -579,7 +682,10 @@ function TrendChart({
                   y={0}
                   width={slot}
                   height={plotHeight + 6}
-                  className={cn("fill-transparent", hover === i && "fill-[var(--bg-subtle)]")}
+                  className={cn(
+                    "fill-transparent",
+                    hover === i && "fill-[var(--bg-subtle)]",
+                  )}
                   onMouseEnter={() => setHover(i)}
                   onMouseLeave={() => setHover(null)}
                 />
@@ -595,7 +701,12 @@ function TrendChart({
                   />
                 )}
                 {i % labelEvery === 0 && (
-                  <text x={AXIS_WIDTH + slot * i + slot / 2} y={CHART_HEIGHT - 4} textAnchor="middle" className="fill-fg-3 text-[10px]">
+                  <text
+                    x={AXIS_WIDTH + slot * i + slot / 2}
+                    y={CHART_HEIGHT - 4}
+                    textAnchor="middle"
+                    className="fill-fg-3 text-[10px]"
+                  >
                     {label(point)}
                   </text>
                 )}
@@ -606,7 +717,7 @@ function TrendChart({
       )}
       {hovered && hover !== null && (
         <div
-          className="pointer-events-none absolute top-1 z-10 min-w-[160px] rounded-panel border border-border bg-surface px-3 py-2 text-caption shadow-v7-md"
+          className="pointer-events-none absolute top-1 z-10"
           style={{
             left: Math.min(
               Math.max(8, AXIS_WIDTH + slot * hover + slot / 2 - 80),
@@ -614,21 +725,14 @@ function TrendChart({
             ),
           }}
         >
-          <div className="mb-1 font-medium text-fg-1">{label(hovered, true)}</div>
-          <TooltipRow label={t("usage.totalCost", { defaultValue: "费用" })} value={fmtMoney(hovered.totals.costUsd)} />
-          <TooltipRow label={t("usage.totalRequests", { defaultValue: "请求数" })} value={fmtInt(hovered.totals.requests, locale)} />
-          <TooltipRow label={t("usage.tokens", { defaultValue: "Token" })} value={formatTokensCompact(totalTokens(hovered.totals), locale)} />
+          <UsageTooltipCard
+            heading={label(hovered, true)}
+            totals={hovered.totals}
+            locale={locale}
+            fmtMoney={fmtMoney}
+          />
         </div>
       )}
-    </div>
-  );
-}
-
-function TooltipRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-4">
-      <span className="text-fg-3">{label}</span>
-      <span className="tabular-nums text-fg-1">{value}</span>
     </div>
   );
 }
@@ -658,19 +762,33 @@ function UsageTable<T extends UsageRow>({
     );
   }
   const tokens = (value: number) => (
-    <span title={fmtInt(value, locale)}>{formatTokensCompact(value, locale)}</span>
+    <span title={fmtInt(value, locale)}>
+      {formatTokensCompact(value, locale)}
+    </span>
   );
   return (
     <table className="w-full table-fixed border-collapse text-body">
       <thead>
         <tr className="h-9 border-b border-border text-caption text-fg-3">
           <th className="w-[34%] px-4 text-left font-medium">{nameHeader}</th>
-          <th className="px-2 text-right font-medium">{t("usage.totalRequests", { defaultValue: "请求数" })}</th>
-          <th className="px-2 text-right font-medium">{t("usage.freshInput", { defaultValue: "新增输入" })}</th>
-          <th className="px-2 text-right font-medium">{t("usage.outputTokens", { defaultValue: "输出" })}</th>
-          <th className="px-2 text-right font-medium">{t("usage.cacheReadTokens", { defaultValue: "缓存命中" })}</th>
-          <th className="px-2 text-right font-medium">{t("usage.cacheCreationTokens", { defaultValue: "缓存写入" })}</th>
-          <th className="px-4 text-right font-medium">{t("usage.totalCost", { defaultValue: "费用" })}</th>
+          <th className="px-2 text-right font-medium">
+            {t("usage.totalRequests", { defaultValue: "请求数" })}
+          </th>
+          <th className="px-2 text-right font-medium">
+            {t("usage.freshInput", { defaultValue: "新增输入" })}
+          </th>
+          <th className="px-2 text-right font-medium">
+            {t("usage.outputTokens", { defaultValue: "输出" })}
+          </th>
+          <th className="px-2 text-right font-medium">
+            {t("usage.cacheReadTokens", { defaultValue: "缓存命中" })}
+          </th>
+          <th className="px-2 text-right font-medium">
+            {t("usage.cacheCreationTokens", { defaultValue: "缓存写入" })}
+          </th>
+          <th className="px-4 text-right font-medium">
+            {t("usage.totalCost", { defaultValue: "费用" })}
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -684,15 +802,32 @@ function UsageTable<T extends UsageRow>({
             )}
           >
             <td className="min-w-0 px-4 text-fg-1">{renderName(row)}</td>
-            <td className="px-2 text-right tabular-nums text-fg-2">{fmtInt(row.totals.requests, locale)}</td>
-            <td className="px-2 text-right tabular-nums text-fg-2">{tokens(row.totals.inputTokens)}</td>
-            <td className="px-2 text-right tabular-nums text-fg-2">{tokens(row.totals.outputTokens)}</td>
-            <td className="px-2 text-right tabular-nums text-fg-2">{tokens(row.totals.cacheReadTokens)}</td>
-            <td className="px-2 text-right tabular-nums text-fg-2">{tokens(row.totals.cacheWriteTokens)}</td>
+            <td className="px-2 text-right tabular-nums text-fg-2">
+              {fmtInt(row.totals.requests, locale)}
+            </td>
+            <td className="px-2 text-right tabular-nums text-fg-2">
+              {tokens(row.totals.inputTokens)}
+            </td>
+            <td className="px-2 text-right tabular-nums text-fg-2">
+              {tokens(row.totals.outputTokens)}
+            </td>
+            <td className="px-2 text-right tabular-nums text-fg-2">
+              {tokens(row.totals.cacheReadTokens)}
+            </td>
+            <td className="px-2 text-right tabular-nums text-fg-2">
+              {tokens(row.totals.cacheWriteTokens)}
+            </td>
             <td className="px-4 text-right font-medium tabular-nums text-fg-1">
               {fmtMoney(row.totals.costUsd)}
               {row.totals.unpricedRequests > 0 && (
-                <span className="ms-0.5 text-fg-3" title={t("usage.partiallyUnpriced", { defaultValue: "部分模型不在价格表里，未计入" })}>*</span>
+                <span
+                  className="ms-0.5 text-fg-3"
+                  title={t("usage.partiallyUnpriced", {
+                    defaultValue: "部分模型不在价格表里，未计入",
+                  })}
+                >
+                  *
+                </span>
               )}
             </td>
           </tr>
