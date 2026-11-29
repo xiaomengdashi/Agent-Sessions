@@ -469,7 +469,6 @@ export default function App() {
         >
           <SessionManagerPage
             appId={appFilter}
-            onAppIdChange={setAppFilter}
             initialQuery={sessionQuery}
             openSessionRequest={openSessionRequest}
             onResume={(session) => void resume(session)}

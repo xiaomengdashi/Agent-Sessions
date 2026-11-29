@@ -16,7 +16,6 @@ import {
   Check,
   ChevronDown,
   History,
-  LayoutGrid,
   MoreHorizontal,
 } from "lucide-react";
 import { useSessionSearch } from "@/hooks/useSessionSearch";
@@ -45,7 +44,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { HoverTip } from "@/components/ui/hover-tip";
 import { AppPageHeader } from "@/components/shell/AppPageHeader";
-import { AppGlyph, APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
+import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { SearchField } from "@/components/ui/search-field";
 import { cn } from "@/lib/utils";
@@ -139,7 +138,6 @@ const linkButton =
 interface SessionManagerPageProps {
   /** 初始的应用筛选；外部（Agents 页、项目页）切换时跟着变 */
   appId: AppFilter;
-  onAppIdChange?: (appId: AppFilter) => void;
   /** 外部带进来的搜索词（项目页点「查看会话」） */
   initialQuery?: string;
   /** 外部要求直接打开某个会话（用量页点会话）；每次请求换一个新对象 */
@@ -154,7 +152,6 @@ interface SessionManagerPageProps {
 
 export function SessionManagerPage({
   appId,
-  onAppIdChange,
   initialQuery,
   openSessionRequest,
   onResume,
@@ -170,11 +167,7 @@ export function SessionManagerPage({
   const { updateSettings, autoSaveSettings } = useSettings();
   const contentSearchEnabled = settings?.sessionContentSearchEnabled ?? false;
 
-  const [appFilter, setAppFilterState] = useState<AppFilter>(appId);
-  const setAppFilter = (next: AppFilter) => {
-    setAppFilterState(next);
-    onAppIdChange?.(next);
-  };
+  const appFilter = appId;
   const [query, setQuery] = useState(initialQuery ?? "");
   const [groupMode, setGroupMode] = useState<GroupMode>(readGroupMode);
   const [expanded, setExpanded] = useState<Set<string>>(readExpanded);
@@ -195,10 +188,6 @@ export function SessionManagerPage({
   const [isBatchDeleting, setIsBatchDeleting] = useState(false);
   const [whereOpen, setWhereOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    setAppFilterState(appId);
-  }, [appId]);
 
   useEffect(() => {
     if (initialQuery !== undefined) setQuery(initialQuery);
@@ -240,27 +229,6 @@ export function SessionManagerPage({
         (availableApps as string[]).includes(session.providerId),
       ),
     [sessions, availableApps],
-  );
-
-  const counts = useMemo(() => {
-    const map = new Map<string, number>();
-    scopedSessions.forEach((session) =>
-      map.set(session.providerId, (map.get(session.providerId) ?? 0) + 1),
-    );
-    return map;
-  }, [scopedSessions]);
-
-  const menuApps = useMemo(
-    () =>
-      availableApps
-        .filter((app) => (counts.get(app) ?? 0) > 0 || app === appFilter)
-        .sort((a, b) => {
-          const diff = (counts.get(b) ?? 0) - (counts.get(a) ?? 0);
-          return (
-            diff || SESSION_APP_IDS.indexOf(a) - SESSION_APP_IDS.indexOf(b)
-          );
-        }),
-    [availableApps, counts, appFilter],
   );
 
   const { search: searchSessions } = useSessionSearch({
@@ -687,13 +655,6 @@ export function SessionManagerPage({
   const appName = (app: string) =>
     isSessionAppId(app) ? APP_DISPLAY_NAME[app] : app;
   const showAppIcon = appFilter === "all";
-  const totalCount = scopedSessions.length;
-  const currentCount =
-    appFilter === "all" ? totalCount : (counts.get(appFilter) ?? 0);
-  const noSessionsLabel = t("sessionManager.noSessionsCount", {
-    defaultValue: "无会话",
-  });
-
   // ─── 列表行 ────────────────────────────────────────────────────────────
   const renderRow = (session: SessionMeta, bordered: boolean) => {
     const key = getSessionKey(session);
@@ -1203,94 +1164,6 @@ export function SessionManagerPage({
           )}
         >
           <div className="flex shrink-0 items-center gap-2 px-6 pt-3.5">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="neutral"
-                  size="regular"
-                  className="shrink-0 gap-2 pe-2 ps-2.5"
-                >
-                  <span className="sr-only">
-                    {t("sessionManager.appPrefix", { defaultValue: "应用：" })}
-                  </span>
-                  {appFilter === "all" ? (
-                    <LayoutGrid
-                      aria-hidden="true"
-                      className="h-4 w-4 text-fg-2"
-                      strokeWidth={2}
-                    />
-                  ) : (
-                    <AppGlyph
-                      app={appFilter}
-                      size={16}
-                      badgeClassName="bg-surface"
-                    />
-                  )}
-                  <span>
-                    {appFilter === "all"
-                      ? t("sessionManager.allApps", {
-                          defaultValue: "全部应用",
-                        })
-                      : appName(appFilter)}
-                  </span>
-                  <span className="text-caption font-normal tabular-nums text-fg-2">
-                    {currentCount || appFilter === "all"
-                      ? currentCount
-                      : noSessionsLabel}
-                  </span>
-                  <ChevronDown
-                    aria-hidden="true"
-                    className="h-3.5 w-3.5 text-fg-2"
-                    strokeWidth={2}
-                  />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="start"
-                aria-label={t("sessionManager.chooseApp", {
-                  defaultValue: "选择应用",
-                })}
-                className="w-[240px] rounded-panel p-1 shadow-v7-md"
-              >
-                <AppMenuItem
-                  pressed={appFilter === "all"}
-                  icon={
-                    <LayoutGrid
-                      className="h-4 w-4 text-fg-2"
-                      strokeWidth={1.5}
-                    />
-                  }
-                  label={t("sessionManager.allApps", {
-                    defaultValue: "全部应用",
-                  })}
-                  count={String(totalCount)}
-                  onSelect={() => setAppFilter("all")}
-                />
-                <DropdownMenuSeparator />
-                {menuApps.map((app) => {
-                  const count = counts.get(app) ?? 0;
-                  return (
-                    <AppMenuItem
-                      key={app}
-                      pressed={appFilter === app}
-                      dimmed={count === 0}
-                      icon={
-                        <AppGlyph
-                          app={app}
-                          size={16}
-                          badgeClassName="bg-popover"
-                          className={count === 0 ? "opacity-60" : undefined}
-                        />
-                      }
-                      label={APP_DISPLAY_NAME[app]}
-                      count={count ? String(count) : noSessionsLabel}
-                      onSelect={() => setAppFilter(app)}
-                    />
-                  );
-                })}
-              </DropdownMenuContent>
-            </DropdownMenu>
-
             <div className="relative min-w-0 flex-1">
               <SearchField
                 id="session-search"
@@ -1550,52 +1423,6 @@ export function SessionManagerPage({
         onClose={() => setWhereOpen(false)}
       />
     </div>
-  );
-}
-
-function AppMenuItem({
-  pressed,
-  dimmed = false,
-  icon,
-  label,
-  count,
-  onSelect,
-}: {
-  pressed: boolean;
-  dimmed?: boolean;
-  icon: React.ReactNode;
-  label: string;
-  count: string;
-  onSelect: () => void;
-}) {
-  return (
-    <DropdownMenuItem
-      role="menuitemradio"
-      aria-checked={pressed}
-      onSelect={onSelect}
-      className={cn(
-        sessionMenuItemClass,
-        "gap-2 pe-2",
-        pressed && "font-medium",
-        dimmed && "text-fg-3",
-      )}
-    >
-      {icon}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      <span
-        className={cn(
-          "text-caption font-normal tabular-nums",
-          dimmed ? "text-fg-3" : "text-fg-2",
-        )}
-      >
-        {count}
-      </span>
-      <Check
-        aria-hidden="true"
-        strokeWidth={1.5}
-        className={cn("h-3.5 w-3.5 shrink-0", !pressed && "invisible")}
-      />
-    </DropdownMenuItem>
   );
 }
 
