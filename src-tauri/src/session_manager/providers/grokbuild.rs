@@ -70,11 +70,9 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
         .parent()
         .ok_or_else(|| format!("Invalid Grok Build session path: {}", path.display()))?;
     let chat_path = session_dir.join("chat_history.jsonl");
+    // headless 会话和刚建好还没说话的会话没有这个文件，打开时应是空对话
     if !chat_path.is_file() {
-        return Err(format!(
-            "Failed to open Grok Build chat history: {}",
-            chat_path.display()
-        ));
+        return Ok(Vec::new());
     }
     let mut messages = Vec::new();
 
@@ -439,6 +437,14 @@ mod tests {
         )
         .unwrap();
         assert!(parse_summary(&summary).is_some());
+    }
+
+    #[test]
+    fn missing_chat_history_is_an_empty_session() {
+        let dir = tempdir().unwrap();
+        let summary = dir.path().join("summary.json");
+        std::fs::write(&summary, "{}").unwrap();
+        assert!(load_messages(&summary).unwrap().is_empty());
     }
 
     #[test]
