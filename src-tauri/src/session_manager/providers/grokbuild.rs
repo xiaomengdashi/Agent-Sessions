@@ -78,9 +78,11 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
     for_each_jsonl_value(&chat_path, |span, value| {
         let kind = value.get("type").and_then(Value::as_str).unwrap_or("");
         let role = match kind {
-            "system" | "user" | "assistant" | "tool" => kind,
-            // Reasoning records can contain encrypted/internal state and are not
-            // conversation messages shown by Grok's own history view.
+            "system" | "user" | "assistant" => kind,
+            // 工具结果的类型是 tool_result；早期记录里写的是 tool，两种都认
+            "tool" | "tool_result" => "tool",
+            // reasoning 是加密的内部状态，backend_tool_call 是后端自己发起的调用，
+            // 都不在 Grok 自己的历史视图里
             _ => return Ok(()),
         };
         let text = value.get("content").map(extract_text).unwrap_or_default();
@@ -423,8 +425,8 @@ mod tests {
                 "{\"type\":\"system\",\"content\":\"You are Grok.\"}\n",
                 "{\"type\":\"user\",\"content\":\"clean journal\"}\n",
                 "{\"type\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"run_terminal_cmd\",\"arguments\":\"{\\\"command\\\":\\\"journalctl --vacuum-time=3d\\\"}\"}}]}\n",
-                "{\"type\":\"tool\",\"tool_call_id\":\"call_1\",\"content\":\"Vacuuming done\"}\n",
-                "{\"type\":\"tool\",\"content\":\"unpaired output\"}\n",
+                "{\"type\":\"tool_result\",\"tool_call_id\":\"call_1\",\"content\":\"Vacuuming done\"}\n",
+                "{\"type\":\"tool_result\",\"content\":\"unpaired output\"}\n",
                 "{\"type\":\"assistant\",\"content\":\"freed 2.1G\"}\n"
             ),
         )
@@ -448,6 +450,31 @@ mod tests {
         assert_eq!(result(4), (String::new(), ToolStatus::Unknown));
         assert_eq!(messages[4].role, "tool");
         assert_eq!(messages[5].turn_id.as_deref(), Some("t1"));
+    }
+
+    #[test]
+    fn load_messages_pairs_tool_results() {
+        let dir = tempdir().unwrap();
+        let summary = dir.path().join("summary.json");
+        std::fs::write(&summary, "{}").unwrap();
+        std::fs::write(
+            dir.path().join("chat_history.jsonl"),
+            r#"{"type":"user","content":[{"type":"text","text":"看一下这个文件"}]}
+{"type":"reasoning","id":"r1","summary":[],"encrypted_content":"...","status":"done"}
+{"type":"assistant","content":"我读一下。","tool_calls":[{"id":"call-1","name":"read_file","arguments":"{\"target_file\":\"a.txt\"}"}]}
+{"type":"tool_result","tool_call_id":"call-1","content":"文件内容"}
+{"type":"backend_tool_call","kind":{"tool_type":"web_search"}}
+{"type":"assistant","content":"读完了。"}
+"#,
+        )
+        .unwrap();
+
+        let messages = load_messages(&summary).unwrap();
+        let roles: Vec<_> = messages.iter().map(|m| m.role.as_str()).collect();
+        assert_eq!(roles, ["user", "assistant", "tool", "assistant"]);
+        let tool = &messages[2];
+        assert_eq!(tool.blocks.len(), 1);
+        assert!(format!("{:?}", tool.blocks[0]).contains("文件内容"));
     }
 
     #[test]

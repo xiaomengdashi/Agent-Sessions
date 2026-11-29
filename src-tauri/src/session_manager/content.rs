@@ -946,7 +946,7 @@ mod tests {
         let lines = [
             json!({ "type": "user", "content": "run it" }),
             json!({ "type": "assistant", "content": "", "tool_calls": [{ "id": "c1", "function": { "name": "bash", "arguments": "{\"command\":\"ls\"}" } }] }),
-            json!({ "type": "tool", "tool_call_id": "c1", "content": output }),
+            json!({ "type": "tool_result", "tool_call_id": "c1", "content": output }),
         ];
         std::fs::write(
             dir.join(GROK_CHAT_HISTORY),
