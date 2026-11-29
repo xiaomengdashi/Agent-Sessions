@@ -1,0 +1,193 @@
+import { useTranslation } from "react-i18next";
+import { Settings as SettingsIcon } from "lucide-react";
+import { AppPageHeader } from "@/components/shell/AppPageHeader";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useTheme, type Theme } from "@/components/theme-provider";
+import { setLanguage } from "@/i18n";
+import { sessionsApi, type AppSettings } from "@/lib/api";
+import { isLinux, isMac, isWindows } from "@/lib/platform";
+import { useSettings, useSettingsQuery } from "@/lib/query/settings";
+import { toast } from "@/lib/toast";
+import { extractErrorMessage } from "@/utils/errorUtils";
+
+const TERMINALS: { value: string; label: string }[] = isMac()
+  ? [
+      { value: "terminal", label: "Terminal" },
+      { value: "iterm", label: "iTerm2" },
+      { value: "ghostty", label: "Ghostty" },
+      { value: "kitty", label: "kitty" },
+      { value: "wezterm", label: "WezTerm" },
+      { value: "alacritty", label: "Alacritty" },
+      { value: "warp", label: "Warp" },
+      { value: "kaku", label: "Kaku" },
+      { value: "otty", label: "Otty" },
+    ]
+  : isWindows()
+    ? [
+        { value: "terminal", label: "自动（Windows Terminal 优先）" },
+        { value: "wt", label: "Windows Terminal" },
+        { value: "powershell", label: "PowerShell" },
+        { value: "cmd", label: "cmd" },
+      ]
+    : isLinux()
+      ? [
+          { value: "terminal", label: "自动检测" },
+          { value: "gnome-terminal", label: "GNOME Terminal" },
+          { value: "konsole", label: "Konsole" },
+          { value: "kitty", label: "kitty" },
+          { value: "alacritty", label: "Alacritty" },
+          { value: "wezterm", label: "WezTerm" },
+          { value: "ghostty", label: "Ghostty" },
+          { value: "xterm", label: "xterm" },
+        ]
+      : [];
+
+export function SettingsPage() {
+  const { t, i18n } = useTranslation();
+  const { theme, setTheme } = useTheme();
+  const { data: settings } = useSettingsQuery();
+  const { updateSettings, autoSaveSettings } = useSettings();
+
+  const save = async (updates: Partial<AppSettings>) => {
+    updateSettings(updates);
+    try {
+      await autoSaveSettings(updates);
+    } catch (error) {
+      toast.error(extractErrorMessage(error));
+    }
+  };
+
+  const toggleContentSearch = async (enabled: boolean) => {
+    await save({ sessionContentSearchEnabled: enabled });
+    if (!enabled) await sessionsApi.clearContentIndex().catch(() => undefined);
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <AppPageHeader
+        icon={<SettingsIcon className="h-5 w-5" strokeWidth={1.5} />}
+        title={t("app.settings", { defaultValue: "设置" })}
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div className="mx-auto flex max-w-[640px] flex-col gap-6">
+          <Section title={t("app.appearance", { defaultValue: "外观" })}>
+            <Row label={t("app.theme", { defaultValue: "主题" })}>
+              <SegmentedControl<Theme>
+                aria-label={t("app.theme", { defaultValue: "主题" })}
+                value={theme}
+                onValueChange={setTheme}
+                className="h-8 rounded-[8px] [&>button]:rounded-[5px] [&>button]:px-3"
+                items={[
+                  { value: "system", label: t("app.themeSystem", { defaultValue: "跟随系统" }) },
+                  { value: "light", label: t("app.themeLight", { defaultValue: "浅色" }) },
+                  { value: "dark", label: t("app.themeDark", { defaultValue: "深色" }) },
+                ]}
+              />
+            </Row>
+            <Row label={t("app.language", { defaultValue: "语言" })}>
+              <SegmentedControl<"zh" | "en">
+                aria-label={t("app.language", { defaultValue: "语言" })}
+                value={i18n.language.startsWith("zh") ? "zh" : "en"}
+                onValueChange={setLanguage}
+                className="h-8 rounded-[8px] [&>button]:rounded-[5px] [&>button]:px-3"
+                items={[
+                  { value: "zh", label: "简体中文" },
+                  { value: "en", label: "English" },
+                ]}
+              />
+            </Row>
+          </Section>
+
+          <Section title={t("app.resumeSection", { defaultValue: "恢复会话" })}>
+            <Row
+              label={t("app.resumeTarget", { defaultValue: "点「恢复」时" })}
+              hint={t("app.resumeTargetHint", {
+                defaultValue: "内置终端在本应用的「终端」页新开标签；外部终端使用下面选的终端程序。",
+              })}
+            >
+              <SegmentedControl<"builtin" | "external">
+                aria-label={t("app.resumeTarget", { defaultValue: "点「恢复」时" })}
+                value={settings?.resumeTarget === "external" ? "external" : "builtin"}
+                onValueChange={(value) => void save({ resumeTarget: value })}
+                className="h-8 rounded-[8px] [&>button]:rounded-[5px] [&>button]:px-3"
+                items={[
+                  { value: "builtin", label: t("app.builtinTerminal", { defaultValue: "内置终端" }) },
+                  { value: "external", label: t("app.externalTerminal", { defaultValue: "外部终端" }) },
+                ]}
+              />
+            </Row>
+            <Row label={t("app.preferredTerminal", { defaultValue: "外部终端" })}>
+              <select
+                value={settings?.preferredTerminal || "terminal"}
+                onChange={(event) =>
+                  void save({ preferredTerminal: event.target.value })
+                }
+                className="h-control min-w-[200px] rounded-control border border-border-strong bg-surface px-2.5 text-body text-fg-1"
+              >
+                {TERMINALS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </Row>
+          </Section>
+
+          <Section title={t("app.searchSection", { defaultValue: "搜索" })}>
+            <Row
+              label={t("sessionManager.contentSearchToggle", { defaultValue: "搜索消息正文" })}
+              hint={t("sessionManager.emptySearchEnableContentHint", {
+                defaultValue: "开启后会在本地为消息正文建立索引",
+              })}
+            >
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-[var(--action-bg)]"
+                checked={settings?.sessionContentSearchEnabled ?? false}
+                onChange={(event) => void toggleContentSearch(event.target.checked)}
+              />
+            </Row>
+          </Section>
+
+          <p className="m-0 text-caption text-fg-3">
+            {t("app.about", {
+              defaultValue:
+                "数据只在本机读取，不会上传。设置和正文索引保存在 ~/.agent-sessions。",
+            })}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="m-0 text-section text-fg-1">{title}</h2>
+      <div className="flex flex-col divide-y divide-border rounded-panel border border-border bg-surface">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function Row({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-4 px-4 py-3">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="text-body text-fg-1">{label}</span>
+        {hint && <span className="text-caption text-fg-3">{hint}</span>}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}

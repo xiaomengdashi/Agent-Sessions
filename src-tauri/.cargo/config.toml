@@ -1,0 +1,3 @@
+# 开发时把程序装进临时 .app 再启动，程序坞才会显示 "Agent Sessions" 和应用图标
+[target.'cfg(target_os = "macos")']
+runner = "scripts/macos-dev-runner.sh"
