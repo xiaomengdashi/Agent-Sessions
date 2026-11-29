@@ -129,13 +129,10 @@ pub fn pty_spawn<R: tauri::Runtime>(
 }
 
 #[tauri::command]
-pub fn pty_write(id: u32, data: String) -> Result<(), String> {
+pub fn pty_write(id: u32, data: Vec<u8>) -> Result<(), String> {
     let mut sessions = SESSIONS.lock().map_err(|e| e.to_string())?;
     let session = sessions.get_mut(&id).ok_or("终端已关闭")?;
-    session
-        .writer
-        .write_all(data.as_bytes())
-        .map_err(|e| e.to_string())
+    session.writer.write_all(&data).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

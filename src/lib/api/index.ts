@@ -75,7 +75,8 @@ export const ptyApi = {
       onData: channel,
     });
   },
-  write: (id: number, data: string) => invoke<void>("pty_write", { id, data }),
+  write: (id: number, data: Uint8Array) =>
+    invoke<void>("pty_write", { id, data: Array.from(data) }),
   resize: (id: number, cols: number, rows: number) =>
     invoke<void>("pty_resize", { id, cols, rows }),
   kill: (id: number) => invoke<void>("pty_kill", { id }),

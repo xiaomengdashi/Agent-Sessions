@@ -8,6 +8,86 @@ import { ptyApi } from "@/lib/api";
 import { useTheme } from "@/components/theme-provider";
 import { extractErrorMessage } from "@/utils/errorUtils";
 
+/**
+ * 回答 TUI 的颜色查询（OSC 10 前景、OSC 11 背景、OSC 4 调色板）。
+ * xterm.js 不回答这些查询，而 pi 这类 TUI 要先问到终端的背景色才肯画彩色界面，
+ * 问不到就退回没有高亮的简版；iTerm 会回答，所以在 iTerm 里是正常的。
+ */
+/**
+ * xterm.js 收到颜色查询后不回写给程序，而且它的内置解析只认每条 OSC 的前两项，
+ * `OSC 10;?;11;?` 这种组合查询会被拆错。这里按整条原文解析并应答。
+ */
+interface TerminalCore {
+  _core: {
+    _themeService: {
+      _colors: {
+        foreground: { css: string };
+        background: { css: string };
+        cursor: { css: string };
+        ansi: { css: string }[];
+      };
+    };
+  };
+  parser: {
+    registerOscHandler(
+      ident: number,
+      callback: (data: string) => boolean,
+    ): void;
+  };
+  input(data: string, wasUserInput?: boolean): void;
+}
+
+const SPECIAL_COLORS = [10, 11, 12];
+
+function installColorReports(term: Terminal) {
+  const core = term as unknown as TerminalCore;
+  const rgb = (css: string) =>
+    css
+      .slice(1, 7)
+      .replace(/../g, (byte) => `${byte}${byte}`)
+      .match(/..../g)
+      ?.join("/");
+  const colorOf = (osc: number, index?: number) => {
+    const colors = core._core._themeService._colors;
+    if (osc === 10) return colors.foreground.css;
+    if (osc === 11) return colors.background.css;
+    if (osc === 12) return colors.cursor.css;
+    return index === undefined ? undefined : colors.ansi[index]?.css;
+  };
+  const handle = (first: number) => (data: string) => {
+    const items = data.split(";");
+    const parts: string[] = [];
+    let osc = first;
+    let index: number | undefined;
+    const take = (value: string) => {
+      if (value !== "?") return;
+      const css = colorOf(osc, index);
+      if (css) {
+        parts.push(
+          `${osc};${index === undefined ? "" : `${index};`}rgb:${rgb(css)}`,
+        );
+      }
+    };
+    for (const item of items) {
+      if (/^\d+$/.test(item) && SPECIAL_COLORS.includes(Number(item))) {
+        osc = Number(item);
+        index = undefined;
+      } else if (osc === 4 && index === undefined && /^\d+$/.test(item)) {
+        index = Number(item);
+      } else {
+        take(item);
+        if (osc === 4) index = undefined;
+      }
+    }
+    if (!parts.length) return false;
+    core.input(`\x1b]${parts.join(";")}\x1b\\`, false);
+    return true;
+  };
+  for (const osc of [4, ...SPECIAL_COLORS]) {
+    core.parser.registerOscHandler(osc, handle(osc));
+  }
+}
+
 const DARK_THEME: ITheme = {
   background: "#1c1c1e",
   foreground: "#e5e5e7",
@@ -78,6 +158,7 @@ export function TerminalView({
       }),
     );
     term.open(container);
+    installColorReports(term);
     termRef.current = term;
     fitRef.current = fit;
     try {
@@ -114,7 +195,7 @@ export function TerminalView({
 
     const dataSub = term.onData((data) => {
       const id = ptyIdRef.current;
-      if (id !== null) void ptyApi.write(id, data);
+      if (id !== null) void ptyApi.write(id, new TextEncoder().encode(data));
     });
     const resizeSub = term.onResize(({ cols, rows }) => {
       const id = ptyIdRef.current;
