@@ -2,7 +2,7 @@
 //!
 //! 结果按会话源的指纹（修改时间 + 长度）缓存在内存，并落盘到
 //! `~/.agent-sessions/usage-cache.json`，之后只重算变过的会话。
-//! 会话里没记录费用的消息，用内置价格表按模型估算。
+//! 会话里没记录费用的消息，按价格表（见 `pricing.rs`）估算；价格改了会调 `invalidate` 重算。
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -13,12 +13,12 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 
 use super::model::SessionMessage;
-use super::pricing_data::MODEL_PRICING;
+use super::pricing::price_for;
 use super::{cache, content, SessionMeta};
 use crate::sync_utils::MutexExt;
 
 /// 价格表或统计口径变了就作废旧缓存
-const CACHE_VERSION: u32 = 2;
+const CACHE_VERSION: u32 = 3;
 const HOUR_MS: i64 = 3_600_000;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -99,6 +99,13 @@ fn load_cache_file() -> CacheFile {
             version: CACHE_VERSION,
             entries: HashMap::new(),
         })
+}
+
+/// 价格变了：丢掉内存和磁盘上的缓存，下次统计全部重算
+pub fn invalidate() {
+    let mut guard = CACHE.lock_recover();
+    *guard = None;
+    let _ = std::fs::remove_file(cache_path());
 }
 
 fn cache_key(provider_id: &str, source_path: &str) -> String {
@@ -281,123 +288,6 @@ pub(crate) fn summarize(
     list
 }
 
-// ─── 价格匹配 ─────────────────────────────────────────────────────────────
-
-type Price = (f64, f64, f64, f64);
-
-struct Catalog {
-    exact: HashMap<&'static str, Price>,
-    /// 表里模型 id 在每个 `-` 处截出的前缀 → 最短的那个模型的价格
-    prefixes: HashMap<String, Price>,
-}
-
-static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
-    let mut rows: Vec<_> = MODEL_PRICING.iter().collect();
-    rows.sort_by_key(|row| row.0.len());
-    let mut catalog = Catalog {
-        exact: HashMap::new(),
-        prefixes: HashMap::new(),
-    };
-    for &&(model, pi, po, pr, pw) in &rows {
-        let price = (pi, po, pr, pw);
-        catalog.exact.entry(model).or_insert(price);
-        for (at, _) in model.match_indices('-') {
-            catalog
-                .prefixes
-                .entry(model[..at].to_string())
-                .or_insert(price);
-        }
-    }
-    catalog
-});
-
-pub(crate) fn price_for(model: &str) -> Option<Price> {
-    let lower = model.trim().to_ascii_lowercase();
-    if lower.ends_with(":free") || lower.ends_with("-free") {
-        return Some((0.0, 0.0, 0.0, 0.0));
-    }
-    let catalog = &*CATALOG;
-    pricing_candidates(model).into_iter().find_map(|candidate| {
-        catalog
-            .exact
-            .get(candidate.as_str())
-            .or_else(|| catalog.prefixes.get(&candidate))
-            .copied()
-    })
-}
-
-/// 把会话里记的模型名还原成价格表的写法：去掉 `provider/` 前缀和 `:tag`，
-/// 再依次尝试 Claude 点号转短横线、去掉日期后缀、去掉推理强度后缀
-fn pricing_candidates(model: &str) -> Vec<String> {
-    let cleaned = model
-        .rsplit_once('/')
-        .map_or(model, |(_, rest)| rest)
-        .split(':')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .replace('@', "-")
-        .to_ascii_lowercase()
-        .trim_end_matches("[1m]")
-        .trim()
-        .to_string();
-    if cleaned.is_empty() || matches!(cleaned.as_str(), "unknown" | "null" | "none") {
-        return Vec::new();
-    }
-    let mut candidates = vec![cleaned];
-    let mut index = 0;
-    while index < candidates.len() {
-        let current = candidates[index].clone();
-        index += 1;
-        let mut derived = Vec::new();
-        if let Some(pos) = current.rfind("claude-").filter(|pos| *pos > 0) {
-            derived.push(current[pos..].to_string());
-        }
-        if current.starts_with("claude-") && current.contains('.') {
-            derived.push(current.replace('.', "-"));
-        }
-        if let Some(stripped) = strip_date_suffix(&current) {
-            derived.push(stripped);
-        }
-        for suffix in ["-thinking", "-minimal", "-low", "-medium", "-high", "-xhigh"] {
-            if let Some(stripped) = current.strip_suffix(suffix) {
-                derived.push(stripped.to_string());
-            }
-        }
-        for item in derived {
-            if !item.is_empty() && !candidates.contains(&item) {
-                candidates.push(item);
-            }
-        }
-    }
-    candidates
-}
-
-/// `-20250514` / `-2025-05-14`
-fn strip_date_suffix(model: &str) -> Option<String> {
-    let all_digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    if let Some((head, tail)) = model.rsplit_once('-') {
-        if tail.len() == 8 && all_digits(tail) {
-            return Some(head.to_string());
-        }
-    }
-    let bytes = model.as_bytes();
-    if bytes.len() > 11 {
-        let tail = &model[model.len() - 11..];
-        let parts: Vec<&str> = tail[1..].split('-').collect();
-        if tail.starts_with('-')
-            && parts.len() == 3
-            && parts[0].len() == 4
-            && parts[1].len() == 2
-            && parts[2].len() == 2
-            && parts.iter().all(|p| all_digits(p))
-        {
-            return Some(model[..model.len() - 11].to_string());
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -410,18 +300,6 @@ mod tests {
             meta: Some(meta),
             ..SessionMessage::default()
         }
-    }
-
-    #[test]
-    fn prices_common_model_spellings() {
-        assert!(price_for("claude-opus-5-5").is_some());
-        assert_eq!(price_for("anthropic/claude-opus-5-5"), price_for("claude-opus-5-5"));
-        assert_eq!(price_for("claude-opus-5.5"), price_for("claude-opus-5-5"));
-        assert_eq!(price_for("gpt-5.6-sol-high"), price_for("gpt-5.6-sol"));
-        assert!(price_for("claude-sonnet-4-20250514").is_some());
-        assert_eq!(price_for("nvidia/nemotron-3.5-lightning:free"), Some((0.0, 0.0, 0.0, 0.0)));
-        assert_eq!(price_for(""), None);
-        assert_eq!(price_for("totally-unknown-model"), None);
     }
 
     #[test]

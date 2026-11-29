@@ -27,6 +27,48 @@ pub async fn get_usage_stats() -> Result<Vec<session_manager::usage::SessionUsag
     .map_err(|e| format!("Failed to collect usage: {e}"))
 }
 
+#[tauri::command]
+pub fn list_model_pricing() -> Vec<session_manager::pricing::PricingRow> {
+    session_manager::pricing::list()
+}
+
+/// 新增或修改一条自定义价格；改名时 `previous_id` 传原来的 id
+#[tauri::command]
+pub async fn save_model_pricing(
+    entry: session_manager::pricing::CustomPrice,
+    previous_id: Option<String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        session_manager::pricing::save(entry, previous_id.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn import_model_pricing(
+    entries: Vec<session_manager::pricing::CustomPrice>,
+) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || session_manager::pricing::save_many(entries))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// 删除自定义价格；改过的内置价格恢复默认
+#[tauri::command]
+pub async fn delete_model_pricing(model_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || session_manager::pricing::remove(&model_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn fetch_models_dev() -> Result<Vec<session_manager::pricing::ModelsDevEntry>, String> {
+    tauri::async_runtime::spawn_blocking(session_manager::pricing::models_dev)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// 在后台把会话正文索引同步到当前会话列表；进度通过 `session-index-status` 事件推送。
 /// 已在同步时只排一次重跑，立即返回当前进度。
 #[tauri::command]

@@ -30,6 +30,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::session_manager::list_sessions,
             commands::session_manager::get_usage_stats,
+            commands::session_manager::list_model_pricing,
+            commands::session_manager::save_model_pricing,
+            commands::session_manager::import_model_pricing,
+            commands::session_manager::delete_model_pricing,
+            commands::session_manager::fetch_models_dev,
             commands::session_manager::sync_session_index,
             commands::session_manager::cancel_session_content_search,
             commands::session_manager::search_session_content,

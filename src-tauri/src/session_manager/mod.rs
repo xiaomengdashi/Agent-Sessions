@@ -3,6 +3,7 @@ pub mod content;
 #[cfg(windows)]
 pub(crate) mod hermes_wsl;
 pub mod model;
+pub mod pricing;
 mod pricing_data;
 pub mod providers;
 pub mod search;

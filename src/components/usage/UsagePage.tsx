@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChartColumn, ChevronDown, Loader2, RefreshCw } from "lucide-react";
+import {
+  ChartColumn,
+  ChevronDown,
+  Loader2,
+  RefreshCw,
+  Tag,
+} from "lucide-react";
 import { AppPageHeader } from "@/components/shell/AppPageHeader";
 import { AppGlyph, APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import { isSessionAppId } from "@/components/sessions/utils";
@@ -31,6 +37,7 @@ import {
   getLocaleFromLanguage,
 } from "./format";
 import { UsageHeatmap } from "./UsageHeatmap";
+import { PricingDialog } from "./pricing/PricingDialog";
 import { UsageTooltipCard } from "./UsageTooltipCard";
 
 const RANGE_KEY = "agent-sessions.usage.range";
@@ -101,6 +108,7 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
   const [tab, setTab] = useRemembered<UsageTab>(TAB_KEY, TABS, "agents");
   const [agent, setAgent] = useState<string | null>(null);
   const [tokensOpen, setTokensOpen] = useState(false);
+  const [pricingOpen, setPricingOpen] = useState(false);
 
   const summary = useMemo(
     () => summarizeUsage(query.data ?? [], { range, agent, now }),
@@ -146,28 +154,42 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
         <HelpTip title={t("usage.pageTitle", { defaultValue: "用量" })}>
           {t("usage.pageHelp", {
             defaultValue:
-              "统计各 Agent 本地会话里记录的 Token。会话没记录费用的，按内置价格表估算，仅供参考。",
+              "统计各 Agent 本地会话里记录的 Token。会话没记录费用的，按模型价格估算，仅供参考；价格可以在「价格」里修改。",
           })}
         </HelpTip>
       }
       actions={
-        <button
-          type="button"
-          disabled={query.isFetching}
-          onClick={() => void query.refetch()}
-          className="inline-flex h-8 items-center gap-1.5 rounded-control border border-border-strong bg-surface pe-3 ps-2.5 text-body font-medium tabular-nums text-fg-1 transition-colors hover:bg-subtle disabled:text-fg-2"
-        >
-          <RefreshCw
-            aria-hidden="true"
-            className={cn(
-              "h-3.5 w-3.5 text-fg-2",
-              query.isFetching && "motion-safe:animate-spin",
-            )}
+        <>
+          <button
+            type="button"
+            onClick={() => setPricingOpen(true)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-control border border-border-strong bg-surface pe-3 ps-2.5 text-body font-medium text-fg-1 transition-colors hover:bg-subtle"
+          >
+            <Tag aria-hidden="true" className="h-3.5 w-3.5 text-fg-2" />
+            {t("modelPricing.headerButton", { defaultValue: "价格" })}
+          </button>
+          <PricingDialog
+            open={pricingOpen}
+            onClose={() => setPricingOpen(false)}
           />
-          {query.isFetching
-            ? t("usage.refreshing", { defaultValue: "正在统计…" })
-            : (updatedLabel ?? t("usage.refresh", { defaultValue: "刷新" }))}
-        </button>
+          <button
+            type="button"
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-control border border-border-strong bg-surface pe-3 ps-2.5 text-body font-medium tabular-nums text-fg-1 transition-colors hover:bg-subtle disabled:text-fg-2"
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={cn(
+                "h-3.5 w-3.5 text-fg-2",
+                query.isFetching && "motion-safe:animate-spin",
+              )}
+            />
+            {query.isFetching
+              ? t("usage.refreshing", { defaultValue: "正在统计…" })
+              : (updatedLabel ?? t("usage.refresh", { defaultValue: "刷新" }))}
+          </button>
+        </>
       }
     />
   );
@@ -373,7 +395,14 @@ export function UsagePage({ onOpenSession }: UsagePageProps) {
                 defaultValue:
                   "有 {{count}} 次回复的模型不在价格表里，费用未计入（Token 照常统计）。",
                 count: totals.unpricedRequests,
-              })}
+              })}{" "}
+              <button
+                type="button"
+                onClick={() => setPricingOpen(true)}
+                className="text-action-text hover:underline"
+              >
+                {t("modelPricing.fillPrices", { defaultValue: "补充价格" })}
+              </button>
             </p>
           )}
         </section>

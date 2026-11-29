@@ -303,3 +303,37 @@ export type TranscriptChunk =
   | { type: "error"; message: string };
 
 // MCP 服务器连接参数（宽松：允许扩展字段）
+
+/** 价格表一行（美元 / 百万 Token）：builtin 内置、custom 用户新增、modified 改过的内置价格 */
+export interface PricingRow {
+  modelId: string;
+  displayName?: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  source: "builtin" | "custom" | "modified";
+  /** modified 时内置的原价：输入、输出、缓存命中、缓存写入 */
+  builtin?: [number, number, number, number];
+}
+
+export interface CustomPrice {
+  modelId: string;
+  displayName?: string | null;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+export interface ModelsDevEntry {
+  providerId: string;
+  providerName: string;
+  modelId: string;
+  name: string;
+  releaseDate: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}

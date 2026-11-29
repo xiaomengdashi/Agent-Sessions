@@ -1,5 +1,10 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Settings as SettingsIcon } from "lucide-react";
+import { PricingDialog } from "@/components/usage/pricing/PricingDialog";
+import { useUnpricedModels } from "@/components/usage/pricing/pricingUtils";
+import { Button } from "@/components/ui/button";
+import { usePricingQuery } from "@/lib/query";
 import { AppPageHeader } from "@/components/shell/AppPageHeader";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useTheme, type Theme } from "@/components/theme-provider";
@@ -52,6 +57,10 @@ export function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const { data: settings } = useSettingsQuery();
   const { updateSettings, autoSaveSettings } = useSettings();
+  const [pricingOpen, setPricingOpen] = useState(false);
+  const pricing = usePricingQuery();
+  const unpriced = useUnpricedModels();
+  const customCount = (pricing.data ?? []).filter((row) => row.source !== "builtin").length;
 
   const save = async (updates: Partial<AppSettings>) => {
     updateSettings(updates);
@@ -182,6 +191,30 @@ export function SettingsPage() {
             )}
           </Section>
 
+          <Section title={t("app.usageSection", { defaultValue: "用量" })}>
+            <Row
+              label={t("modelPricing.title", { defaultValue: "模型价格" })}
+              hint={[
+                t("modelPricing.summary", {
+                  defaultValue: "共 {{total}} 个模型，自定义 {{custom}} 个",
+                  total: pricing.data?.length ?? 0,
+                  custom: customCount,
+                }),
+                unpriced.models.length > 0 &&
+                  t("modelPricing.summaryUnpriced", {
+                    defaultValue: "{{count}} 个模型未定价",
+                    count: unpriced.models.length,
+                  }),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            >
+              <Button variant="neutral" size="compact" onClick={() => setPricingOpen(true)}>
+                {t("modelPricing.manage", { defaultValue: "管理价格" })}
+              </Button>
+            </Row>
+          </Section>
+
           <Section title={t("app.searchSection", { defaultValue: "搜索" })}>
             <Row
               label={t("sessionManager.contentSearchToggle", { defaultValue: "搜索消息正文" })}
@@ -206,6 +239,7 @@ export function SettingsPage() {
           </p>
         </div>
       </div>
+      <PricingDialog open={pricingOpen} onClose={() => setPricingOpen(false)} />
     </div>
   );
 }

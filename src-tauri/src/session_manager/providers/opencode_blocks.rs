@@ -363,13 +363,16 @@ fn message_meta(info: &Value) -> Option<MessageMeta> {
             .and_then(Value::as_u64)
             .filter(|n| *n > 0)
     };
+    // v2（session_message）把模型放在 `model: {providerID, id}` 里
     let model_id = info
         .get("modelID")
         .or_else(|| info.get("modelId"))
+        .or_else(|| info.pointer("/model/id"))
         .and_then(Value::as_str);
     let provider_id = info
         .get("providerID")
         .or_else(|| info.get("providerId"))
+        .or_else(|| info.pointer("/model/providerID"))
         .and_then(Value::as_str);
     let model = match (provider_id, model_id) {
         (Some(p), Some(m)) if !p.is_empty() && !m.is_empty() => Some(format!("{p}/{m}")),
@@ -771,5 +774,15 @@ mod tests {
         assert_eq!(meta.output_tokens, Some(30));
         assert_eq!(meta.cache_read_tokens, Some(80));
         assert_eq!(meta.stop_reason.as_deref(), Some("tool-calls"));
+    }
+
+    #[test]
+    fn message_meta_reads_v2_nested_model() {
+        let info = json!({
+            "model": {"providerID": "cursorapi", "id": "composer-2.5-fast", "variant": "default"},
+            "tokens": {"input": 10, "output": 5, "cache": {"read": 0, "write": 0}}
+        });
+        let msg = message_from_parts("assistant", None, Some(1000), &info, &[]);
+        assert_eq!(msg.meta.expect("meta").model.as_deref(), Some("cursorapi/composer-2.5-fast"));
     }
 }

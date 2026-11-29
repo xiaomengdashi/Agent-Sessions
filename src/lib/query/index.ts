@@ -4,7 +4,12 @@ import { appApi, sessionsApi, type AgentInfo } from "@/lib/api";
 import type { DeleteSessionOptions } from "@/lib/api/sessions";
 import { sessionKeys } from "@/lib/query/sessions";
 import { toast } from "@/lib/toast";
-import type { SessionMeta, SessionUsage } from "@/types";
+import type {
+  ModelsDevEntry,
+  PricingRow,
+  SessionMeta,
+  SessionUsage,
+} from "@/types";
 import { extractErrorMessage } from "@/utils/errorUtils";
 
 import { useAutoRefreshInterval } from "./settings";
@@ -31,6 +36,22 @@ export const useUsageStatsQuery = (enabled = true) => {
     enabled,
   });
 };
+
+export const usePricingQuery = () =>
+  useQuery<PricingRow[]>({
+    queryKey: ["modelPricing"],
+    queryFn: () => sessionsApi.listPricing(),
+    staleTime: Infinity,
+  });
+
+export const useModelsDevQuery = (enabled: boolean) =>
+  useQuery<ModelsDevEntry[]>({
+    queryKey: ["modelsDev"],
+    queryFn: () => sessionsApi.modelsDev(),
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+    enabled,
+  });
 
 export const useAgentsQuery = () =>
   useQuery<AgentInfo[]>({

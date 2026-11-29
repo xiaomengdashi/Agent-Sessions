@@ -2,6 +2,9 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { generateUUID } from "@/utils/uuid";
 import type {
   ContentRef,
+  CustomPrice,
+  ModelsDevEntry,
+  PricingRow,
   ImageRef,
   SessionContentSearchResult,
   SessionIndexStatus,
@@ -45,6 +48,28 @@ export const sessionsApi = {
 
   async usageStats(): Promise<SessionUsage[]> {
     return await invoke("get_usage_stats");
+  },
+
+  async listPricing(): Promise<PricingRow[]> {
+    return await invoke("list_model_pricing");
+  },
+
+  /** 新增或修改自定义价格；改了模型 ID 时传原来的 previousId */
+  async savePricing(entry: CustomPrice, previousId?: string): Promise<void> {
+    await invoke("save_model_pricing", { entry, previousId: previousId ?? null });
+  },
+
+  async importPricing(entries: CustomPrice[]): Promise<number> {
+    return await invoke("import_model_pricing", { entries });
+  },
+
+  /** 删除自定义价格；改过的内置价格恢复默认 */
+  async deletePricing(modelId: string): Promise<void> {
+    await invoke("delete_model_pricing", { modelId });
+  },
+
+  async modelsDev(): Promise<ModelsDevEntry[]> {
+    return await invoke("fetch_models_dev");
   },
 
   /** 后台同步正文索引；立即返回当前进度，之后的进度走 session-index-status 事件 */

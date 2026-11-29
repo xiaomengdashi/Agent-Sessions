@@ -8,6 +8,7 @@
 - **自动刷新**：设置里可开关，间隔 10 秒 / 30 秒 / 1 分钟 / 5 分钟；会话列表、正在阅读的会话和用量页按间隔刷新（后端按文件修改时间缓存，没变的文件不重新解析）。
 - **恢复**：一键在内置终端或外部终端恢复会话，或复制恢复命令。启动前检查 agent 的命令行程序是否存在（找不到时提示并复制命令），以及项目目录是否还在（不在时让用户选择重建目录或在主目录启动）。
 - **用量**：参考 cc-switch 的用量面板，按今天 / 7 天 / 30 天 / 全部和 agent 筛选，显示费用、请求数、Token、缓存命中率；短范围是趋势柱状图，「全部」是每日热力图（最近 53 周，可展开更早），以及按 agent / 模型 / 会话的明细；点会话可直接打开。
+- **模型价格**：设置 →「用量」或用量页的「价格」按钮。列出未定价的模型（点一下补价格）、搜索、新增 / 编辑 / 删除自定义价格、改过的内置价格恢复默认、从 models.dev 导入或填入。
 - **跨 Agent 接力**：阅读页的「接力」把当前会话整理成交接文档（`~/.agent-sessions/handoff/<agent>-<会话 ID>.md`），在原项目目录启动另一个 agent 并让它先读文档；目标 CLI 不支持启动时带提示词的，提示词复制到剪贴板。
 - **项目**：按文件夹聚合，列出每个文件夹被哪些 agent 打开过；支持按最近、会话数、名称、目录层级排序（目录排序时父目录在前，子目录缩进）。
 - **Agents**：列出已支持的 agent、安装状态和数据目录，可直接新开会话。
@@ -23,7 +24,7 @@
 - 包管理：pnpm
 
 
-应用自身的数据保存在 `~/.agent-sessions`：设置、正文索引、用量缓存 `usage-cache.json`（结构变了要加 `CACHE_VERSION`）、接力文档 `handoff/`。
+应用自身的数据保存在 `~/.agent-sessions`：设置、正文索引、用量缓存 `usage-cache.json`（结构或解析变了要加 `CACHE_VERSION`）、自定义价格 `model-pricing.json`、接力文档 `handoff/`。
 
 ## 常用命令
 
@@ -57,7 +58,7 @@ cd src-tauri && cargo test --lib        # 后端测试
 
 ## 约定
 
-- 不依赖 cc-switch：会话解析代码最初来自 cc-switch（MIT），但运行时不读取它的任何目录、配置或环境变量。模型价格表 `session_manager/pricing_data.rs` 由 cc-switch 的 `seed_model_pricing` 生成（美元 / 百万 Token），更新价格时重新生成，不要手改单条。
+- 不依赖 cc-switch：会话解析代码最初来自 cc-switch（MIT），但运行时不读取它的任何目录、配置或环境变量。内置价格表 `session_manager/pricing_data.rs` 由 cc-switch 的 `seed_model_pricing` 生成（美元 / 百万 Token），更新时重新生成，不要手改单条；用户价格走 `pricing.rs`，保存后重建匹配目录并清掉用量缓存。models.dev 用系统 `curl` 拉取（不引入 HTTP 客户端）。
 - Token 口径：Codex、Gemini 的 `input_tokens` 含缓存命中，统计时减掉；其他 agent 的输入与缓存分开记。
 - 接力时启动时带提示词的写法登记在 `lib/agents.ts` 的 `AGENT_PROMPT_ARG`，同样要按 CLI 的 `--help` 确认；命令写进 shell，参数一律用 `shellQuote`。
 - 测试隔离用户目录用环境变量 `AGENT_SESSIONS_TEST_HOME`。
