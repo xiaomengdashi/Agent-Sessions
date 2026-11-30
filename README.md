@@ -4,6 +4,8 @@
 
 基于 Tauri 2（Rust + React），支持 macOS、Windows、Linux。数据只在本机读取，不会上传。
 
+<img src="docs/ui.png" alt="Agent Sessions 会话页" width="1280">
+
 ## 功能
 
 - **会话**：按 Agent、时间、项目浏览；查看完整对话，包括思考、工具调用与结果、每条回复的用量。支持标题和正文搜索，从搜索结果打开会话会直接定位到命中的消息。
