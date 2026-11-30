@@ -4,7 +4,21 @@
 
 基于 Tauri 2（Rust + React），支持 macOS、Windows、Linux。数据只在本机读取，不会上传。
 
-<img src="docs/ui.png" alt="Agent Sessions 会话页" width="1280">
+**会话**
+
+<img src="docs/sessions.png" alt="会话页" width="1280">
+
+**项目**
+
+<img src="docs/projects.png" alt="项目页" width="1280">
+
+**Agents**
+
+<img src="docs/agents.png" alt="Agents 页" width="1280">
+
+**终端**
+
+<img src="docs/terminal.png" alt="终端页" width="1280">
 
 ## 功能
 
