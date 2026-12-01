@@ -43,6 +43,8 @@ export interface AppSettings {
   /** 缺省（null）视为开启 */
   autoRefreshEnabled?: boolean | null;
   autoRefreshIntervalSecs?: number | null;
+  /** 设为不显示的 Agent ID 列表（用量统计不受影响） */
+  hiddenAgents?: string[];
 }
 
 export const appApi = {

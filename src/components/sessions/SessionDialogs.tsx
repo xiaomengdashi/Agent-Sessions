@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AppGlyph, APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
+import { useHiddenAgents } from "@/lib/query";
 import type { SessionMeta } from "@/types";
 import {
   formatSessionTitle,
@@ -177,6 +178,9 @@ export function SessionSourcesDialog({
   onClose,
 }: SessionSourcesDialogProps) {
   const { t } = useTranslation();
+  const hiddenAgents = useHiddenAgents();
+  const visibleApps = SESSION_APP_IDS.filter((app) => !hiddenAgents.has(app));
+  const hiddenCount = SESSION_APP_IDS.length - visibleApps.length;
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       {open && (
@@ -198,33 +202,46 @@ export function SessionSourcesDialog({
               })}
             </DialogDescription>
           </div>
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {SESSION_APP_IDS.map((app) => (
-              <li key={app} className="flex items-start gap-2.5 text-body">
-                <span className="flex h-5 w-4 shrink-0 items-center">
-                  <AppGlyph app={app} size={14} badgeClassName="bg-surface" />
-                </span>
-                <span className="w-[104px] shrink-0 font-medium text-fg-1">
-                  {APP_DISPLAY_NAME[app]}
-                </span>
-                <span className="flex min-w-0 flex-wrap gap-x-3">
-                  {SESSION_SOURCE_PATHS[app].map((path) => (
-                    <code
-                      key={path}
-                      className="font-mono text-caption leading-5 text-fg-2 [overflow-wrap:anywhere]"
-                    >
-                      {path}
-                    </code>
-                  ))}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="m-0 text-caption text-fg-2">
-            {t("sessionManager.whereNote", {
-              defaultValue: "在设置里改过配置目录的应用，按改过的目录读取。",
-            })}
-          </p>
+          {visibleApps.length > 0 && (
+            <ul className="m-0 flex max-h-[50vh] list-none flex-col gap-2 overflow-y-auto p-0">
+              {visibleApps.map((app) => (
+                <li key={app} className="flex items-start gap-2.5 text-body">
+                  <span className="flex h-5 w-4 shrink-0 items-center">
+                    <AppGlyph app={app} size={14} badgeClassName="bg-surface" />
+                  </span>
+                  <span className="w-[104px] shrink-0 font-medium text-fg-1">
+                    {APP_DISPLAY_NAME[app]}
+                  </span>
+                  <span className="flex min-w-0 flex-wrap gap-x-3">
+                    {SESSION_SOURCE_PATHS[app].map((path) => (
+                      <code
+                        key={path}
+                        className="font-mono text-caption leading-5 text-fg-2 [overflow-wrap:anywhere]"
+                      >
+                        {path}
+                      </code>
+                    ))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex flex-col gap-1 text-caption text-fg-2">
+            {hiddenCount > 0 && (
+              <p className="m-0">
+                {t("sessionManager.whereHiddenNote", {
+                  defaultValue:
+                    "已隐藏 {{count}} 个 Agent，可在 Agents 页重新开启显示。",
+                  count: hiddenCount,
+                })}
+              </p>
+            )}
+            <p className="m-0">
+              {t("sessionManager.whereNote", {
+                defaultValue: "在设置里改过配置目录的应用，按改过的目录读取。",
+              })}
+            </p>
+          </div>
           <div className="flex justify-end">
             <Button
               variant="neutral"

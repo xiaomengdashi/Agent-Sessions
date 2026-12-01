@@ -7,6 +7,7 @@ import { AppGlyph, APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import { Button } from "@/components/ui/button";
 import { HoverTip } from "@/components/ui/hover-tip";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Switch } from "@/components/ui/switch";
 import {
   formatRelativeTime,
   getSessionTime,
@@ -14,7 +15,11 @@ import {
 } from "@/components/sessions/utils";
 import { appApi, type AgentInfo, type AppId } from "@/lib/api";
 import { AGENT_START_COMMAND } from "@/lib/agents";
-import { useAgentsQuery, useSessionsQuery } from "@/lib/query";
+import {
+  useAgentsQuery,
+  useAgentVisibility,
+  useSessionsQuery,
+} from "@/lib/query";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { extractErrorMessage } from "@/utils/errorUtils";
@@ -37,6 +42,12 @@ export function AgentsPage({ onShowSessions, onStartAgent }: AgentsPageProps) {
   const queryClient = useQueryClient();
   const { data: agents, isFetching } = useAgentsQuery();
   const { data: sessions } = useSessionsQuery();
+  const {
+    hiddenAgents,
+    ready: visibilityReady,
+    setAgentVisible,
+    showAllAgents,
+  } = useAgentVisibility();
   const [filter, setFilter] = useState<Filter>("used");
 
   const stats = useMemo(() => {
@@ -73,10 +84,29 @@ export function AgentsPage({ onShowSessions, onStartAgent }: AgentsPageProps) {
   }, [agents, stats, filter]);
 
   const installedCount = (agents ?? []).filter((a) => a.binaryPath).length;
+  const hiddenCount = (agents ?? []).filter((a) =>
+    hiddenAgents.has(a.id),
+  ).length;
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["agents"] });
     await queryClient.invalidateQueries({ queryKey: ["sessions"] });
+  };
+
+  const handleToggleVisible = async (agentId: AppId, visible: boolean) => {
+    try {
+      await setAgentVisible(agentId, visible);
+    } catch (error) {
+      toast.error(extractErrorMessage(error));
+    }
+  };
+
+  const handleShowAll = async () => {
+    try {
+      await showAllAgents();
+    } catch (error) {
+      toast.error(extractErrorMessage(error));
+    }
   };
 
   return (
@@ -86,10 +116,19 @@ export function AgentsPage({ onShowSessions, onStartAgent }: AgentsPageProps) {
         title="Agents"
         titleExtra={
           <span className="text-caption tabular-nums text-fg-3">
-            {t("app.installedCount", {
-              defaultValue: "已安装 {{count}}",
-              count: installedCount,
-            })}
+            {[
+              t("app.installedCount", {
+                defaultValue: "已安装 {{count}}",
+                count: installedCount,
+              }),
+              hiddenCount > 0 &&
+                t("app.hiddenCount", {
+                  defaultValue: "已隐藏 {{count}}",
+                  count: hiddenCount,
+                }),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
         }
         actions={
@@ -106,7 +145,7 @@ export function AgentsPage({ onShowSessions, onStartAgent }: AgentsPageProps) {
           </HoverTip>
         }
       />
-      <div className="flex shrink-0 items-center px-6 pt-3.5">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-6 pt-3.5">
         <SegmentedControl<Filter>
           aria-label={t("app.filter", { defaultValue: "筛选" })}
           value={filter}
@@ -118,6 +157,16 @@ export function AgentsPage({ onShowSessions, onStartAgent }: AgentsPageProps) {
             { value: "all", label: t("app.agentsAll", { defaultValue: "全部支持的" }) },
           ]}
         />
+        {hiddenCount > 0 && (
+          <Button
+            variant="quiet"
+            size="compact"
+            disabled={!visibilityReady}
+            onClick={() => void handleShowAll()}
+          >
+            {t("app.showAllAgents", { defaultValue: "全部显示" })}
+          </Button>
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3">
         <div className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-3">
@@ -126,6 +175,11 @@ export function AgentsPage({ onShowSessions, onStartAgent }: AgentsPageProps) {
               key={agent.id}
               agent={agent}
               stats={stats.get(agent.id)}
+              hidden={hiddenAgents.has(agent.id)}
+              visibilityReady={visibilityReady}
+              onToggleVisible={(visible) =>
+                void handleToggleVisible(agent.id, visible)
+              }
               onShowSessions={() => onShowSessions(agent.id)}
               onStart={() => onStartAgent(agent.id)}
             />
@@ -139,15 +193,22 @@ export function AgentsPage({ onShowSessions, onStartAgent }: AgentsPageProps) {
 function AgentCard({
   agent,
   stats,
+  hidden,
+  visibilityReady,
+  onToggleVisible,
   onShowSessions,
   onStart,
 }: {
   agent: AgentInfo;
   stats?: AgentStats;
+  hidden: boolean;
+  visibilityReady: boolean;
+  onToggleVisible: (visible: boolean) => void;
   onShowSessions: () => void;
   onStart: () => void;
 }) {
   const { t } = useTranslation();
+  const displayName = APP_DISPLAY_NAME[agent.id] ?? agent.name;
   const installed = Boolean(agent.binaryPath);
   const canStart = installed && Boolean(AGENT_START_COMMAND[agent.id]);
 
@@ -160,15 +221,37 @@ function AgentCard({
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-panel border border-border bg-surface p-4">
+    <div
+      className={cn(
+        "flex flex-col gap-3 rounded-panel border border-border p-4 transition-colors",
+        hidden ? "bg-sidebar" : "bg-surface",
+      )}
+    >
       <div className="flex items-center gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-border bg-app">
+        <span
+          className={cn(
+            "flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-border bg-app transition-opacity",
+            hidden && "opacity-60",
+          )}
+        >
           <AppGlyph app={agent.id} size={26} />
         </span>
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-section text-fg-1">
-            {APP_DISPLAY_NAME[agent.id] ?? agent.name}
-          </span>
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 flex-col transition-opacity",
+            hidden && "opacity-60",
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-section text-fg-1">
+              {displayName}
+            </span>
+            {hidden && (
+              <span className="shrink-0 rounded-[4px] bg-subtle px-1.5 py-0.5 text-badge text-fg-3">
+                {t("app.agentHidden", { defaultValue: "已隐藏" })}
+              </span>
+            )}
+          </div>
           <span
             className={cn(
               "flex items-center gap-1.5 text-caption",
@@ -188,9 +271,36 @@ function AgentCard({
                 : t("app.notInstalled", { defaultValue: "未安装" })}
           </span>
         </div>
+        <HoverTip
+          content={
+            hidden
+              ? t("app.showAgentTip", {
+                  defaultValue: "开启后在应用内重新显示",
+                })
+              : t("app.hideAgentTip", {
+                  defaultValue:
+                    "关闭后在侧边栏、会话、项目与接力菜单中隐藏（用量仍保留）",
+                })
+          }
+        >
+          <Switch
+            checked={!hidden}
+            disabled={!visibilityReady}
+            aria-label={t("app.toggleAgentVisibility", {
+              defaultValue: "显示 {{name}}",
+              name: displayName,
+            })}
+            onCheckedChange={onToggleVisible}
+          />
+        </HoverTip>
       </div>
 
-      <dl className="m-0 grid grid-cols-3 gap-2">
+      <dl
+        className={cn(
+          "m-0 grid grid-cols-3 gap-2 transition-opacity",
+          hidden && "opacity-60",
+        )}
+      >
         <Stat label={t("app.statSessions", { defaultValue: "会话" })} value={stats?.sessions ?? 0} />
         <Stat label={t("app.statProjects", { defaultValue: "项目" })} value={stats?.projects ?? 0} />
         <Stat
@@ -199,7 +309,12 @@ function AgentCard({
         />
       </dl>
 
-      <div className="flex flex-col gap-1 text-caption">
+      <div
+        className={cn(
+          "flex flex-col gap-1 text-caption transition-opacity",
+          hidden && "opacity-60",
+        )}
+      >
         {agent.binaryPath && (
           <PathLine label="CLI" value={agent.binaryPath} />
         )}
@@ -214,7 +329,7 @@ function AgentCard({
         <Button
           variant="neutral"
           size="compact"
-          disabled={!stats?.sessions}
+          disabled={hidden || !stats?.sessions}
           onClick={onShowSessions}
         >
           <History className="h-3.5 w-3.5" />

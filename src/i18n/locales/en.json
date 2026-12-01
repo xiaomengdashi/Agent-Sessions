@@ -51,6 +51,7 @@
     "whereTitle": "Where sessions are stored",
     "whereLead": "Agent Sessions reads sessions from these locations. Claude Desktop has no session records of its own.",
     "whereNote": "Apps with a custom config directory in Settings are read from that directory.",
+    "whereHiddenNote": "{{count}} agents are hidden. Re-enable them on the Agents page.",
     "allApps": "All apps",
     "clearSearch": "Clear search",
     "foundCount": "{{count}} sessions found",
@@ -95,6 +96,10 @@
     "hermesLimit": "Hermes shows only the latest 500 sessions",
     "emptyApp": "No {{app}} sessions yet",
     "emptyAll": "No sessions yet",
+    "allAgentsHidden": "All agents are hidden",
+    "allAgentsHiddenHint": "Re-enable the agents you want to see on the Agents page.",
+    "emptyVisibleSessions": "No sessions for the visible agents yet",
+    "hiddenSessionsHint": "{{count}} other sessions belong to hidden agents. Re-enable them on the Agents page.",
     "emptyAppHint": "Agent Sessions reads session data from {{path}}",
     "emptySearch": "No session titles, folders or first/last messages match “{{query}}”",
     "clearSearchAction": "Clear search",
@@ -770,5 +775,15 @@
   },
   "nav": {
     "sessions": "Sessions"
+  },
+  "app": {
+    "hiddenCount": "{{count}} hidden",
+    "showAllAgents": "Show all",
+    "agentHidden": "Hidden",
+    "showAgentTip": "Turn on to show this agent again",
+    "hideAgentTip": "Turn off to hide from sidebar, sessions, projects, and handoff menus (usage stays)",
+    "toggleAgentVisibility": "Show {{name}}",
+    "manageAgents": "Manage Agents",
+    "noVisibleProjects": "No projects for the visible agents yet"
   }
 }

@@ -14,7 +14,11 @@ import { extractErrorMessage } from "@/utils/errorUtils";
 
 import { useAutoRefreshInterval } from "./settings";
 
-export { useSettingsQuery } from "./settings";
+export {
+  useAgentVisibility,
+  useHiddenAgents,
+  useSettingsQuery,
+} from "./settings";
 
 export const useSessionsQuery = () => {
   const refetchInterval = useAutoRefreshInterval();

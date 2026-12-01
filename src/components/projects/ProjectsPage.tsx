@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ChevronDown,
@@ -36,7 +36,11 @@ import {
 import { sessionMenuItemClass } from "@/components/sessions/SessionItem";
 import { appApi, type AgentInfo, type AppId } from "@/lib/api";
 import { AGENT_START_COMMAND } from "@/lib/agents";
-import { useAgentsQuery, useSessionsQuery } from "@/lib/query";
+import {
+  useAgentsQuery,
+  useHiddenAgents,
+  useSessionsQuery,
+} from "@/lib/query";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import type { SessionMeta } from "@/types";
@@ -78,6 +82,7 @@ interface ProjectsPageProps {
     title?: string;
   }) => void;
   onShowSessions: (projectDir: string) => void;
+  onOpenAgents?: () => void;
 }
 
 const agentCounts = (group: SessionProjectGroup) => {
@@ -92,10 +97,12 @@ export function ProjectsPage({
   onResume,
   onOpenTerminal,
   onShowSessions,
+  onOpenAgents,
 }: ProjectsPageProps) {
   const { t } = useTranslation();
   const { data, isLoading } = useSessionsQuery();
   const { data: agents } = useAgentsQuery();
+  const hiddenAgents = useHiddenAgents();
   const [query, setQuery] = useState("");
   const [sort, setSortState] = useState<SortMode>(() => {
     const saved = localStorage.getItem(SORT_STORAGE_KEY) as SortMode | null;
@@ -108,14 +115,33 @@ export function ProjectsPage({
   const [agentFilter, setAgentFilter] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
+  const visibleSessions = useMemo(
+    () =>
+      (data ?? []).filter((session) => !hiddenAgents.has(session.providerId)),
+    [data, hiddenAgents],
+  );
+
+  const hiddenSessionCount = useMemo(
+    () =>
+      (data ?? []).filter((session) => hiddenAgents.has(session.providerId))
+        .length,
+    [data, hiddenAgents],
+  );
+
+  useEffect(() => {
+    if (agentFilter && hiddenAgents.has(agentFilter)) {
+      setAgentFilter(null);
+    }
+  }, [agentFilter, hiddenAgents]);
+
   const groups = useMemo(
     () =>
       groupSessionsByProject(
-        data ?? [],
+        visibleSessions,
         t("sessionManager.unknownDirectory", { defaultValue: "未知目录" }),
         t("sessionManager.codexChats", { defaultValue: "Codex 聊天" }),
       ),
-    [data, t],
+    [visibleSessions, t],
   );
 
   const agentsInUse = useMemo(() => {
@@ -177,9 +203,11 @@ export function ProjectsPage({
     () =>
       (agents ?? []).filter(
         (agent): agent is AgentInfo =>
-          Boolean(agent.binaryPath) && Boolean(AGENT_START_COMMAND[agent.id]),
+          !hiddenAgents.has(agent.id) &&
+          Boolean(agent.binaryPath) &&
+          Boolean(AGENT_START_COMMAND[agent.id]),
       ),
-    [agents],
+    [agents, hiddenAgents],
   );
 
   const toggle = (key: string) =>
@@ -272,9 +300,42 @@ export function ProjectsPage({
           </p>
         )}
         {!isLoading && visible.length === 0 && (
-          <p className="m-0 py-10 text-center text-body text-fg-2">
-            {t("app.noProjects", { defaultValue: "没有匹配的项目" })}
-          </p>
+          <div className="flex flex-col items-center gap-2 py-10 text-center">
+            <p className="m-0 text-body text-fg-2">
+              {!query.trim() &&
+              !agentFilter &&
+              groups.length === 0 &&
+              hiddenSessionCount > 0
+                ? t("app.noVisibleProjects", {
+                    defaultValue: "当前显示的 Agent 还没有项目记录",
+                  })
+                : t("app.noProjects", { defaultValue: "没有匹配的项目" })}
+            </p>
+            {!query.trim() &&
+              !agentFilter &&
+              groups.length === 0 &&
+              hiddenSessionCount > 0 && (
+                <>
+                  <p className="m-0 text-caption text-fg-3">
+                    {t("sessionManager.hiddenSessionsHint", {
+                      defaultValue:
+                        "另有 {{count}} 个会话来自已隐藏的 Agent，可在 Agents 页重新开启显示。",
+                      count: hiddenSessionCount,
+                    })}
+                  </p>
+                  {onOpenAgents && (
+                    <Button
+                      variant="neutral"
+                      size="compact"
+                      className="mt-1"
+                      onClick={onOpenAgents}
+                    >
+                      {t("app.manageAgents", { defaultValue: "管理 Agents" })}
+                    </Button>
+                  )}
+                </>
+              )}
+          </div>
         )}
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {visible.map(({ group, depth, parent }) => {

@@ -51,6 +51,7 @@
     "whereTitle": "会话记录在哪里",
     "whereLead": "Agent Sessions 从这些位置读取会话。Claude Desktop 没有单独的会话记录。",
     "whereNote": "在设置里改过配置目录的应用，按改过的目录读取。",
+    "whereHiddenNote": "已隐藏 {{count}} 个 Agent，可在 Agents 页重新开启显示。",
     "allApps": "全部应用",
     "clearSearch": "清空搜索",
     "foundCount": "找到 {{count}} 个会话",
@@ -95,6 +96,10 @@
     "hermesLimit": "Hermes 只显示最近 500 个会话",
     "emptyApp": "还没有 {{app}} 的会话记录",
     "emptyAll": "还没有会话记录",
+    "allAgentsHidden": "已隐藏全部 Agent",
+    "allAgentsHiddenHint": "可在 Agents 页重新开启需要显示的 Agent。",
+    "emptyVisibleSessions": "当前显示的 Agent 还没有会话记录",
+    "hiddenSessionsHint": "另有 {{count}} 个会话来自已隐藏的 Agent，可在 Agents 页重新开启显示。",
     "emptyAppHint": "Agent Sessions 读取 {{path}} 下的会话数据",
     "emptySearch": "没有标题、目录或首末消息匹配“{{query}}”的会话",
     "clearSearchAction": "清除搜索",
@@ -770,5 +775,15 @@
   },
   "nav": {
     "sessions": "会话"
+  },
+  "app": {
+    "hiddenCount": "已隐藏 {{count}}",
+    "showAllAgents": "全部显示",
+    "agentHidden": "已隐藏",
+    "showAgentTip": "开启后在应用内重新显示",
+    "hideAgentTip": "关闭后在侧边栏、会话、项目与接力菜单中隐藏（用量仍保留）",
+    "toggleAgentVisibility": "显示 {{name}}",
+    "manageAgents": "管理 Agents",
+    "noVisibleProjects": "当前显示的 Agent 还没有项目记录"
   }
 }

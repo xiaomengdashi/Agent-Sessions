@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useMemo, useState } from "react";
+import { forwardRef, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   DndContext,
@@ -63,7 +63,11 @@ import {
 } from "@/lib/agents";
 import { handoffFileName } from "@/components/sessions/reader/handoff";
 import { DRAG_REGION_ATTR, isMac } from "@/lib/platform";
-import { useSessionsQuery, useSettingsQuery } from "@/lib/query";
+import {
+  useHiddenAgents,
+  useSessionsQuery,
+  useSettingsQuery,
+} from "@/lib/query";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import type { SessionMeta } from "@/types";
@@ -104,29 +108,43 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const { data: sessions } = useSessionsQuery();
   const { data: settings } = useSettingsQuery();
+  const hiddenAgents = useHiddenAgents();
+  const visibleSessions = useMemo(
+    () =>
+      (sessions ?? []).filter((session) => !hiddenAgents.has(session.providerId)),
+    [sessions, hiddenAgents],
+  );
   const counts = useMemo(() => {
     const map = new Map<string, number>();
-    (sessions ?? []).forEach((s) =>
+    visibleSessions.forEach((s) =>
       map.set(s.providerId, (map.get(s.providerId) ?? 0) + 1),
     );
     return map;
-  }, [sessions]);
+  }, [visibleSessions]);
 
   const projectCount = useMemo(
-    () => groupSessionsByProject(sessions ?? [], "", "").length,
-    [sessions],
+    () => groupSessionsByProject(visibleSessions, "", "").length,
+    [visibleSessions],
   );
+
+  useEffect(() => {
+    if (appFilter !== "all" && hiddenAgents.has(appFilter)) {
+      setAppFilter("all");
+    }
+  }, [appFilter, hiddenAgents]);
 
   const [agentOrder, setAgentOrder] = useState<AppId[]>(loadAgentOrder);
 
   const sidebarAgents = useMemo(() => {
     const rank = new Map(agentOrder.map((id, index) => [id, index]));
-    return SESSION_APP_IDS.filter((id) => (counts.get(id) ?? 0) > 0).sort(
+    return SESSION_APP_IDS.filter(
+      (id) => !hiddenAgents.has(id) && (counts.get(id) ?? 0) > 0,
+    ).sort(
       (a, b) =>
         (rank.get(a) ?? Infinity) - (rank.get(b) ?? Infinity) ||
         (counts.get(b) ?? 0) - (counts.get(a) ?? 0),
     );
-  }, [agentOrder, counts]);
+  }, [agentOrder, counts, hiddenAgents]);
 
   const saveAgentOrder = (order: AppId[]) => {
     setAgentOrder(order);
@@ -383,7 +401,7 @@ export default function App() {
           <NavItem
             icon={<History className="h-4 w-4" />}
             label={t("nav.sessions", { defaultValue: "会话" })}
-            count={sessions?.length}
+            count={sessions ? visibleSessions.length : undefined}
             active={page === "sessions" && appFilter === "all"}
             onClick={() => showSessions("all")}
           />
@@ -417,7 +435,7 @@ export default function App() {
             <NavItem
               icon={<LayoutGrid className="h-4 w-4" />}
               label={t("sessionManager.allApps", { defaultValue: "全部应用" })}
-              count={sessions?.length}
+              count={sessions ? visibleSessions.length : undefined}
               active={page === "sessions" && appFilter === "all"}
               onClick={() => showSessions("all")}
               compact
@@ -479,6 +497,7 @@ export default function App() {
               void handoff(session, target, document)
             }
             onOpenTerminalSettings={() => setPage("settings")}
+            onOpenAgents={() => setPage("agents")}
           />
         </div>
         {page === "projects" && (
@@ -486,6 +505,7 @@ export default function App() {
             onResume={(session) => void resume(session)}
             onOpenTerminal={openTerminal}
             onShowSessions={(dir) => showSessions("all", dir)}
+            onOpenAgents={() => setPage("agents")}
           />
         )}
         {page === "agents" && (

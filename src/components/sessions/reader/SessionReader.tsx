@@ -26,7 +26,7 @@ import type { SessionMessage, SessionMeta, TurnIndex } from "@/types";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
 import { AGENT_START_COMMAND } from "@/lib/agents";
-import { useAgentsQuery } from "@/lib/query";
+import { useAgentsQuery, useHiddenAgents } from "@/lib/query";
 import { getBaseName, isSessionAppId, type SessionAppId } from "../utils";
 import { getAgentReaderStyle } from "./agentStyles";
 import { ReaderContext, type ReaderContextValue } from "./context";
@@ -191,6 +191,7 @@ export function SessionReader({
 }: SessionReaderProps) {
   const { t } = useTranslation();
   const { data: agents } = useAgentsQuery();
+  const hiddenAgents = useHiddenAgents();
   const rt = useReaderT();
   const { moneyCompact } = useMoneyFormat();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -495,6 +496,7 @@ export function SessionReader({
       (agents ?? [])
         .filter(
           (agent) =>
+            !hiddenAgents.has(agent.id) &&
             agent.binaryPath &&
             agent.id !== session.providerId &&
             isSessionAppId(agent.id) &&
@@ -504,7 +506,7 @@ export function SessionReader({
           id: agent.id as SessionAppId,
           name: APP_DISPLAY_NAME[agent.id as SessionAppId] ?? agent.name,
         })),
-    [agents, session.providerId],
+    [agents, hiddenAgents, session.providerId],
   );
 
   const handoff = useCallback(

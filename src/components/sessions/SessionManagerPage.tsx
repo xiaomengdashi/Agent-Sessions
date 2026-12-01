@@ -26,6 +26,7 @@ import {
 import { useSettings } from "@/lib/query/settings";
 import {
   useDeleteSessionMutation,
+  useHiddenAgents,
   useSessionsQuery,
   useSettingsQuery,
 } from "@/lib/query";
@@ -148,6 +149,8 @@ interface SessionManagerPageProps {
   onResume: (session: SessionMeta) => void;
   /** 打开设置里的「首选终端」 */
   onOpenTerminalSettings?: () => void;
+  /** 前往 Agents 页（全部隐藏时的引导入口） */
+  onOpenAgents?: () => void;
   /** 跨 Agent 接力：把交接文档交给目标 Agent */
   onHandoff: (session: SessionMeta, target: SessionAppId, document: string) => void;
 }
@@ -159,6 +162,7 @@ export function SessionManagerPage({
   showListRequest,
   onResume,
   onOpenTerminalSettings,
+  onOpenAgents,
   onHandoff,
 }: SessionManagerPageProps) {
   const { t } = useTranslation();
@@ -168,9 +172,15 @@ export function SessionManagerPage({
   const sessions = useMemo(() => data ?? [], [data]);
   const { data: settings } = useSettingsQuery();
   const { updateSettings, autoSaveSettings } = useSettings();
+  const hiddenAgents = useHiddenAgents();
   const contentSearchEnabled = settings?.sessionContentSearchEnabled ?? false;
 
-  const appFilter = appId;
+  const availableApps: SessionAppId[] = useMemo(
+    () => SESSION_APP_IDS.filter((id) => !hiddenAgents.has(id)),
+    [hiddenAgents],
+  );
+  const appFilter: AppFilter =
+    appId === "all" || availableApps.includes(appId) ? appId : "all";
   const [query, setQuery] = useState(initialQuery ?? "");
   const [groupMode, setGroupMode] = useState<GroupMode>(readGroupMode);
   const [expanded, setExpanded] = useState<Set<string>>(readExpanded);
@@ -227,11 +237,6 @@ export function SessionManagerPage({
       // 同上
     }
   }, [expanded]);
-
-  const availableApps: SessionAppId[] = useMemo(
-    () => [...SESSION_APP_IDS],
-    [],
-  );
 
   const scopedSessions = useMemo(
     () =>
@@ -390,14 +395,14 @@ export function SessionManagerPage({
   const deleteSessionMutation = useDeleteSessionMutation();
   const isDeleting = deleteSessionMutation.isPending || isBatchDeleting;
 
-  // 选择里去掉已经不存在的会话
+  // 选择里去掉已经不存在或已隐藏的会话
   useEffect(() => {
-    const valid = new Set(sessions.map(getSessionKey));
+    const valid = new Set(scopedSessions.map(getSessionKey));
     setSelectedKeys((current) => {
       const next = new Set([...current].filter((key) => valid.has(key)));
       return next.size === current.size ? current : next;
     });
-  }, [sessions]);
+  }, [scopedSessions]);
 
   const terminalName = t("app.builtinTerminal", {
     defaultValue: "内置终端",
@@ -477,11 +482,11 @@ export function SessionManagerPage({
 
   const selectedSessions = useMemo(
     () =>
-      sessions.filter(
+      scopedSessions.filter(
         (session) =>
           selectedKeys.has(getSessionKey(session)) && canDeleteSession(session),
       ),
-    [sessions, selectedKeys],
+    [scopedSessions, selectedKeys],
   );
   const matchKeys = useMemo(
     () => new Set(matches.map(getSessionKey)),
@@ -993,6 +998,48 @@ export function SessionManagerPage({
             setQuery("");
             focusSoon(["session-search"]);
           }}
+        />
+      );
+    }
+    const hiddenSessionCount = sessions.filter((session) =>
+      hiddenAgents.has(session.providerId),
+    ).length;
+    if (
+      appFilter === "all" &&
+      (availableApps.length === 0 || hiddenSessionCount > 0)
+    ) {
+      return (
+        <EmptyState
+          title={
+            availableApps.length === 0
+              ? t("sessionManager.allAgentsHidden", {
+                  defaultValue: "已隐藏全部 Agent",
+                })
+              : t("sessionManager.emptyVisibleSessions", {
+                  defaultValue: "当前显示的 Agent 还没有会话记录",
+                })
+          }
+          hint={
+            hiddenSessionCount > 0
+              ? t("sessionManager.hiddenSessionsHint", {
+                  defaultValue:
+                    "另有 {{count}} 个会话来自已隐藏的 Agent，可在 Agents 页重新开启显示。",
+                  count: hiddenSessionCount,
+                })
+              : t("sessionManager.allAgentsHiddenHint", {
+                  defaultValue: "可在 Agents 页重新开启需要显示的 Agent。",
+                })
+          }
+          primaryAction={
+            onOpenAgents
+              ? {
+                  label: t("app.manageAgents", { defaultValue: "管理 Agents" }),
+                  onClick: onOpenAgents,
+                }
+              : undefined
+          }
+          action={t("common.refresh", { defaultValue: "刷新" })}
+          onAction={() => void refreshList()}
         />
       );
     }

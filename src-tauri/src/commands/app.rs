@@ -141,8 +141,7 @@ pub fn get_settings() -> AppSettings {
 
 #[tauri::command]
 pub fn save_settings(settings: AppSettings) -> Result<AppSettings, String> {
-    crate::settings::save_settings(settings.clone())?;
-    Ok(settings)
+    crate::settings::save_settings(settings)
 }
 
 #[tauri::command]
