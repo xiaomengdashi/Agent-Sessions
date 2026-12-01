@@ -84,6 +84,12 @@ jobs:
           notes="$(cat <<EOF
           macOS 与 Windows 安装包。
 
+          macOS 从浏览器下载后，系统会提示「已损坏」。在终端执行一次再打开：
+
+          ```
+          xattr -cr "/Applications/Agent Sessions.app"
+          ```
+
           - macOS（Apple 芯片）：Agent Sessions_${version}_aarch64.dmg
           - macOS（Intel）：Agent Sessions_${version}_x64.dmg
           - Windows：Agent Sessions_${version}_x64-setup.exe
